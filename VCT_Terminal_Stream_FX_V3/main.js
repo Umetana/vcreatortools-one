@@ -22,6 +22,8 @@
   let motion;
   let source;
   let terminal;
+  let sceneTime = performance.now();
+  let previousFrame = sceneTime;
   const timeFormat = new Intl.DateTimeFormat('ja-JP', {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
   });
@@ -149,12 +151,16 @@
     row.append('}');
   }
 
-  function appendFlowComment(row, comment, name) {
-    const { event, parts } = comment;
+  function makeEventLabel(event) {
     const details = event?.amount || (event?.count > 0 ? `×${event.count}` : '');
     const label = span('stream-event', `[${[event?.code || 'RX', details].filter(Boolean).join(' ')}]`);
     if (event?.color) label.style.color = event.color;
-    row.append(label, ' ', name);
+    return label;
+  }
+
+  function appendFlowComment(row, comment, name) {
+    const { event, parts } = comment;
+    row.append(makeEventLabel(event), ' ', name);
     if (parts.length) {
       row.append(' > ');
       appendParts(row, parts);
@@ -177,6 +183,16 @@
       if (terminal) row.append(span('stream-time', `[${timeFormat.format(comment.time)}] `));
       const name = span('stream-name', comment.name?.trim() || 'Anonymous');
       if (stage.dataset.commentFormat === 'json') appendJsonComment(row, comment, name);
+      else if (stage.dataset.visual === 'sf') {
+        const heading = document.createElement('div');
+        heading.className = 'sf-source';
+        heading.append(makeEventLabel(comment.event), ' ', name);
+        const body = document.createElement('div');
+        body.className = 'sf-message';
+        if (comment.parts.length) appendParts(body, comment.parts);
+        else body.textContent = comment.event?.announcement || comment.event?.label || '';
+        row.append(heading, body);
+      }
       else appendFlowComment(row, comment, name);
       visibleComments.set(row, comment);
     } else {
@@ -203,19 +219,32 @@
     { element: stage.querySelector('.stream-back'), rowHeight: 27, interval: 300, acceptsComments: false },
     { element: stage.querySelector('.stream-front'), interval: 850, acceptsComments: true }
   ];
+  const sceneOptions = {
+    viewport, makeRow,
+    releaseRow: row => visibleComments.delete(row)
+  };
+  const scenes = {
+    hologram: window.TerminalHologram.create(sceneOptions),
+    sf: window.TerminalSF.create(sceneOptions),
+    punk: window.TerminalPunk.create(sceneOptions)
+  };
+  let activeScene = null;
 
   function configureStreams() {
     ({ motion, source } = stage.dataset);
     terminal = stage.dataset.visual === 'terminal';
+    activeScene = scenes[stage.dataset.visual] || null;
     if (source === 'pseudo') pending.length = 0;
     visibleComments.clear();
     for (const layer of layers) {
       layer.element.replaceChildren();
       layer.element.style.transform = '';
-      layer.lastStep = performance.now();
-      layer.element.hidden = !layer.acceptsComments && (terminal || source === 'comments');
+      layer.lastStep = sceneTime;
+      layer.element.hidden = !!activeScene || (!layer.acceptsComments && stage.dataset.showBack !== 'true');
     }
-    layers[1].rowHeight = terminal ? 30 : 42;
+    for (const scene of Object.values(scenes)) {
+      scene.reset(scene === activeScene ? { motion, source, showBack: stage.dataset.showBack === 'true' } : null, sceneTime);
+    }
     resizeStreams();
   }
 
@@ -223,6 +252,7 @@
     const height = viewport.clientHeight;
     for (const layer of layers) {
       if (layer.element.hidden) continue;
+      layer.rowHeight = parseFloat(getComputedStyle(layer.element).lineHeight);
       const scroll = motion === 'scroll';
       layer.capacity = Math.ceil(height / layer.rowHeight) + (scroll ? 2 : 0);
       while (layer.element.childElementCount > layer.capacity) removeOldestRow(layer);
@@ -236,17 +266,28 @@
 
   configureStreams();
   stage.addEventListener('streamsettingschange', configureStreams);
+  stage.addEventListener('streamtypographychange', resizeStreams);
   const resizeObserver = new ResizeObserver(resizeStreams);
   resizeObserver.observe(viewport);
 
-  function draw(now) {
+  function draw(realNow) {
+    const elapsed = Math.min(1000, Math.max(0, realNow - previousFrame));
+    previousFrame = realNow;
+    sceneTime += elapsed * Number(stage.dataset.speed || 100) / 100;
+    const now = sceneTime;
+    if (activeScene) {
+      activeScene.tick(now, () => {
+        while (pending.length && realNow - pending[0].receivedAt > MAX_WAIT_MS) pending.shift();
+        return pending.shift();
+      });
+    }
     for (const layer of layers) {
       if (layer.element.hidden) continue;
       if (now - layer.lastStep >= layer.interval) {
         // バックグラウンド復帰時も経過時間分のログをまとめて生成しない。
         layer.lastStep = now;
         if (layer.acceptsComments) {
-          while (pending.length && now - pending[0].receivedAt > MAX_WAIT_MS) pending.shift();
+          while (pending.length && realNow - pending[0].receivedAt > MAX_WAIT_MS) pending.shift();
         }
         const comment = layer.acceptsComments ? pending.shift() : null;
         if (comment || source !== 'comments' || motion === 'scroll') {
@@ -268,6 +309,7 @@
     onComment: receiveComment,
     onClear: () => {
       pending.length = 0;
+      activeScene?.clearComments();
       visibleComments.clear();
       for (const row of stage.querySelectorAll('.is-comment')) {
         if (motion === 'scroll') {
