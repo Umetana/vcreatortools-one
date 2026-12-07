@@ -611,7 +611,8 @@
           const labels = { started: '演出を開始しました', queued: '演出を待機に追加しました' };
           const reasons = {
             'plugin-off': 'この演出は個別設定でOFFになっています。',
-            'wrong-lifecycle': '常設演出は個別のONで表示します。一時停止中は「常設の動きを再開」を使ってください。',
+            'wrong-lifecycle': '常設演出は個別のONで表示します。',
+            'effects-paused': '画面演出を全停止中です。「画面演出を再開」を使ってください。',
             'effects-off': 'イベント演出がOFFのため再生しませんでした。',
             'reduced-motion': 'テンプレートの「動きを抑える」がONのため再生しませんでした。',
             'page-hidden': 'ページが非表示のため再生しませんでした。',
@@ -625,8 +626,8 @@
           setStatus(result.status === 'rejected' ? (reasons[result.reason] || '演出を開始できませんでした。') : labels[result.status], result.status === 'rejected');
         }),
         createButton('直前の演出を停止', 'is-secondary', () => previewApi.stopLast()),
-        createButton('画面演出を全停止', 'is-secondary', () => previewApi.stopAll()),
-        createButton('常設の動きを再開', 'is-secondary', () => { previewApi.resumeAmbient(); setStatus('常設演出の動きを再開しました。動き抑制中は停止を維持します。'); }),
+        createButton('画面演出を全停止', 'is-secondary', () => { previewApi.stopAll(); setStatus('画面演出を停止しました。ツリーのポイント加算は続きます。'); }),
+        createButton('画面演出を再開', 'is-secondary', () => { previewApi.resumeEffects(); setStatus('全停止を解除しました。個別のON/OFFと動き抑制に従います。'); }),
         createButton('状態を確認', 'is-secondary', () => setStatus(previewApi.status()))
       );
       tools.appendChild(previewTools);

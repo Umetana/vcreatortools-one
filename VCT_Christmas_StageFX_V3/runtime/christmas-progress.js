@@ -70,47 +70,124 @@
     return comment + normalizeSupportBase(supportBase) * factor;
   }
   class Progress {
-    constructor({ storage, key, onChange = () => {}, onError = () => {} }) {
-      Object.assign(this, { storage, key, onChange, onError });
-      this.count = 0; this.seen = new Set(); this.timer = null; this.dirty = false;
+    constructor({ storage, key, locks, onChange = () => {}, onError = () => {} }) {
+      Object.assign(this, { storage, key, locks, onChange, onError });
+      this.pending = []; this.scheduled = null; this.timer = null;
+      this.count = 0; this.seen = new Set();
       this.seed = newSeed(); this.gifts = []; this.giftSerial = 0;
+      this.raw = null; this.savedGiftCount = 0;
       try {
-        const saved = JSON.parse(storage.getItem(key) || 'null');
-        if (saved && [1,2].includes(saved.version) && Number.isSafeInteger(saved.count) && saved.count >= 0 && Array.isArray(saved.seen)) {
-          this.count = saved.count;
-          this.seen = new Set(saved.seen.filter(id => typeof id === 'string' && id.length <= 2048).slice(-2000));
-          this.seed = Number.isInteger(saved.seed) && saved.seed > 0 && saved.seed <= 0xffffffff ? saved.seed : seedFor(key);
-          const ids = new Set(), slots = new Set();
-          for (const gift of (Array.isArray(saved.gifts) ? saved.gifts : []).slice(-120)) {
-            if (!gift || !Number.isSafeInteger(gift.id) || gift.id < 1 || !Number.isInteger(gift.slot) || gift.slot < 0 || gift.slot >= 120 || !['bell','present'].includes(gift.kind) || ids.has(gift.id) || slots.has(gift.slot)) continue;
-            ids.add(gift.id); slots.add(gift.slot);
-            this.gifts.push({ id: gift.id, slot: gift.slot, kind: gift.kind, rank: ['small','standard','large','extra'].includes(gift.rank) ? gift.rank : 'standard' });
-          }
-          this.giftSerial = Math.max(Number.isSafeInteger(saved.giftSerial) && saved.giftSerial >= 0 ? saved.giftSerial : 0, ...this.gifts.map(gift => gift.id));
-        } else if (saved !== null) onError('保存されたツリーの成長データを読み込めませんでした。');
+        this.load(storage.getItem(key) ?? null);
       } catch (_) { onError('ツリーの成長データを読み込めませんでした。'); }
     }
+    load(raw) {
+      const saved = JSON.parse(raw || 'null');
+      if (saved === null) return false;
+      if (![1,2].includes(saved.version) || !Number.isSafeInteger(saved.count) || saved.count < 0 || !Array.isArray(saved.seen)) {
+        throw new Error('ツリーの成長データ形式が不正です。');
+      }
+      this.raw = raw;
+      this.count = saved.count;
+      this.seen = new Set(saved.seen.filter(id => typeof id === 'string' && id.length <= 2048).slice(-2000));
+      this.seed = Number.isInteger(saved.seed) && saved.seed > 0 && saved.seed <= 0xffffffff ? saved.seed : seedFor(this.key);
+      this.gifts = [];
+      const ids = new Set(), slots = new Set();
+      for (const gift of (Array.isArray(saved.gifts) ? saved.gifts : []).slice(-120)) {
+        if (!gift || !Number.isSafeInteger(gift.id) || gift.id < 1 || !Number.isInteger(gift.slot) || gift.slot < 0 || gift.slot >= 120 || !['bell','present'].includes(gift.kind) || ids.has(gift.id) || slots.has(gift.slot)) continue;
+        ids.add(gift.id); slots.add(gift.slot);
+        this.gifts.push({ id: gift.id, slot: gift.slot, kind: gift.kind, rank: ['small','standard','large','extra'].includes(gift.rank) ? gift.rank : 'standard' });
+      }
+      this.savedGiftCount = this.gifts.length;
+      this.giftSerial = Math.max(Number.isSafeInteger(saved.giftSerial) && saved.giftSerial >= 0 ? saved.giftSerial : 0, ...this.gifts.map(gift => gift.id));
+      return true;
+    }
     accept(key, points = 1, { gift = false, limit = 30, rank = 'standard' } = {}) {
-      if (typeof key !== 'string' || !key || key.length > 2048 || this.seen.has(key) || !Number.isSafeInteger(points) || points < 0 || (points === 0 && !gift) || (this.count >= Number.MAX_SAFE_INTEGER && !gift)) return false;
+      if (typeof key !== 'string' || !key || key.length > 2048 || !Number.isSafeInteger(points) || points < 0 || (points === 0 && !gift)) return false;
+      const operation = { type: 'accept', key, points, gift, limit, rank };
+      if (!this.apply(operation)) return false;
+      this.changed(operation);
+      return true;
+    }
+    apply({ type, key, points, gift, limit, rank, seed }) {
+      if (type === 'reset') {
+        this.count = 0; this.gifts = []; this.giftSerial = 0; this.seed = seed;
+        return true;
+      }
+      if (type === 'trim') {
+        if (this.gifts.length <= limit) return false;
+        this.gifts = this.gifts.slice(-limit);
+        return true;
+      }
+      if (this.seen.has(key) || (this.count >= Number.MAX_SAFE_INTEGER && !gift)) return false;
       this.seen.add(key); if (this.seen.size > 2000) this.seen.delete(this.seen.values().next().value);
       this.count = Math.min(Number.MAX_SAFE_INTEGER, this.count + points);
       if (gift && this.giftSerial < Number.MAX_SAFE_INTEGER) this.gifts = addGift(this.gifts, ++this.giftSerial, this.seed, limit, rank);
-      this.changed(); return true;
+      return true;
     }
-    changed() {
-      this.dirty = true; this.onChange();
+    changed(operation) {
+      this.pending.push(operation);
+      // Chromium/CEFでは変更時にロックを要求し、同じ受信バッチをまとめて保存する。
+      if (this.locks) { this.flush(); return; }
+      this.onChange();
       if (this.timer === null) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
     }
-    trimGifts(limit) { const cap = normalizeGiftLimit(limit); if (this.gifts.length > cap) { this.gifts = this.gifts.slice(-cap); this.changed(); } }
-    reset() { this.count = 0; this.gifts = []; this.giftSerial = 0; this.seed = newSeed(); this.changed(); this.flush(); }
-    flush() {
-      if (!this.dirty) return;
-      try {
-        this.storage.setItem(this.key, JSON.stringify({ version: 2, count: this.count, seen: [...this.seen], seed: this.seed, gifts: this.gifts, giftSerial: this.giftSerial }));
-        this.dirty = false;
-      } catch (_) { this.onError('ツリーの成長を保存できません。現在の画面では進行を続けます。'); }
+    trimGifts(limit) {
+      this.refresh();
+      const operation = { type: 'trim', limit: normalizeGiftLimit(limit) };
+      // 別画面でロック待ちのギフトにも、保存した上限を適用する。
+      if (this.apply(operation) || this.locks) this.changed(operation);
     }
-    destroy() { if (this.timer !== null) clearTimeout(this.timer); this.timer = null; this.flush(); }
+    reset() {
+      const operation = { type: 'reset', seed: newSeed() };
+      this.apply(operation);
+      this.changed(operation);
+      return this.flush();
+    }
+    refresh() {
+      if (this.pending.length) return;
+      try {
+        const raw = this.storage.getItem(this.key) ?? null;
+        if (raw !== this.raw && this.load(raw)) this.onChange();
+      } catch (_) { this.onError('ツリーの成長データを読み込めませんでした。'); }
+    }
+    flush() {
+      if (!this.pending.length) return;
+      if (!this.locks) return this.write();
+      if (!this.scheduled) {
+        this.scheduled = this.locks.request(this.key, () => this.write())
+          .catch(() => { this.locks = null; this.write(); })
+          .finally(() => { this.scheduled = null; });
+      }
+      return this.scheduled;
+    }
+    write() {
+      try {
+        const previous = this.storage.getItem(this.key) ?? null;
+        let changed = previous !== this.raw;
+        if (changed && previous !== null) {
+          try {
+            if (this.load(previous)) {
+              changed = false;
+              for (const operation of this.pending) changed = this.apply(operation) || changed;
+            }
+          } catch (_) { /* 保存が破損していれば画面内の進行で復旧する。 */ }
+        } else {
+          changed = this.pending.some(operation => operation.type !== 'trim' || operation.limit < this.savedGiftCount);
+        }
+        if (changed) {
+          const raw = JSON.stringify({ version: 2, count: this.count, seen: [...this.seen], seed: this.seed, gifts: this.gifts, giftSerial: this.giftSerial });
+          this.storage.setItem(this.key, raw);
+          this.raw = raw;
+          this.savedGiftCount = this.gifts.length;
+        }
+        this.pending.length = 0;
+        this.onChange();
+      } catch (_) {
+        this.onError('ツリーの成長を保存できません。現在の画面では進行を続けます。');
+        this.onChange();
+      }
+    }
+    destroy() { if (this.timer !== null) clearTimeout(this.timer); this.timer = null; return this.flush(); }
   }
   const api = { normalizeGoal, normalizeStages, snapshot, eligible, normalizeSupportBase, normalizeGiftLimit, stageKind, stagePositions, addGift, isGiftSupport, pointsFor, Progress };
   if (typeof module === 'object' && module.exports) module.exports = api;

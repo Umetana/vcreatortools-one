@@ -51,7 +51,7 @@ async function main() {
  await screen('christmas-tree-stage-10');
  await page.getByRole('button',{name:'画面演出を全停止',exact:true}).click();assert.equal(await tree.getAttribute('data-paused'),'true');assert.equal(await tree.locator('.fx-christmas-tree-star').count(),1);
  await step.click();assert.equal(await tree.locator('.fx-christmas-tree-scene').evaluate(el=>el.getAnimations().filter(a=>a.playState==='running').length),0);
- await page.getByRole('button',{name:'常設の動きを再開',exact:true}).click();assert.equal(await tree.getAttribute('data-paused'),'false');
+ await page.getByRole('button',{name:'画面演出を再開',exact:true}).click();assert.equal(await tree.getAttribute('data-paused'),'false');
  await page.getByRole('tab',{name:'ステージ',exact:true}).click();await page.locator('[data-config-key="CHRISTMAS_ASSET_MODE"]').selectOption('plain');
  assert.equal(await tree.locator('img').count(),0);assert.equal(await tree.getAttribute('data-stage'),'10');assert.equal(await tree.locator('.fx-christmas-tree-star').count(),1);
  await screen('christmas-tree-plain');

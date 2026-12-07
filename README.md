@@ -14,7 +14,7 @@
 - `VCT_SB_V2/`
 - `VCT_SB_V2_UI/`
 - `VCT_Stage_FX/`
-- `VCT_Christmas_StageFX_V3/`（クリスマス演出・開発版0.2.0）
+- [VCT Christmas Stage FX V3](VCT_Christmas_StageFX_V3/README.md)（クリスマス演出・開発版0.2.0）
 - `VCT_clock_V2/`
 - `comment_raid_base_v2/`
 - `custom_base_template_V2_8_dev/`
@@ -39,6 +39,8 @@
 ## 配布ZIP
 
 `__Release/` に現行パッケージを配置します。テンプレートが参照する共通ライブラリと、わんコメが用意する `__origin` が必要です。わんコメ本体は同梱しません。
+
+- [VCT Christmas Stage FX V3](./__Release/VCT_Christmas_StageFX_V3.zip)（クリスマス演出・開発版0.2.0）
 
 ## 旧版の保管
 

@@ -109,7 +109,7 @@ async function main() {
  assert.equal(await ambient.count(),2);assert.equal(await a.getAttribute('data-paused'),'true');
  const ticks=await a.getAttribute('data-ticks');await page.waitForTimeout(100);assert.equal(await a.getAttribute('data-ticks'),ticks);
  assert.equal(await a.locator('span').evaluate(el=>el.getAnimations()[0].playState),'paused');
- await page.getByRole('button',{name:'常設の動きを再開',exact:true}).click();await page.waitForTimeout(100);
+ await page.getByRole('button',{name:'画面演出を再開',exact:true}).click();await page.waitForTimeout(100);
  assert.notEqual(await a.getAttribute('data-ticks'),ticks);
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('vct-settings-preview',{detail:{...window.CONFIG,REDUCED_MOTION:true}})));
  assert.equal(await a.getAttribute('data-paused'),'true');assert.equal(await ambient.count(),2);

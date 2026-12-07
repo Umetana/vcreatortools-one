@@ -1,0 +1,11 @@
+{
+  "assetDisclosure": "ai-generated",
+  "generator": "OpenAI image_gen（組み込みツール）",
+  "createdAt": "2026-11-04",
+  "license": "MIT",
+  "references": ["background-forest-v1.png", "tree-base-v1.png", "present-open-atlas-v1.png"],
+  "assets": [
+    { "file": "../thumbnail-christmas-v1.png", "name": "Booth用サムネイル", "width": 1254, "height": 1254, "transparent": false },
+    { "file": "../Thumb.jpg", "name": "カスタムテンプレート一覧用サムネイル", "width": 1254, "height": 1254, "transparent": false }
+  ]
+}

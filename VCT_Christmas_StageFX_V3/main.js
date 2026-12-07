@@ -11,13 +11,13 @@
   const commentFrame = new api.ChristmasCommentFrame(stage.querySelector('[data-layer="foreground"]'), commentRegion);
   const initial = { ...window.CONFIG };
   let config = { ...initial }, disposed = false, lastRunId = null;
-  let ambientPaused = false;
+  let effectsPaused = false;
   const controlsAllowed = new URLSearchParams(location.search).get('ui') !== '0';
   let connectionStatus = 'コメント購読を準備中';
   let treePreviewCount = null, treePreviewGifts = null, treeFrame = null, treeStorageError = '';
   let treeStorage;
   try { treeStorage = window.localStorage; } catch (_) { treeStorage = { getItem: () => null, setItem: () => { throw new Error('保存不可'); } }; }
-  const treeProgress = new window.VCTChristmasProgress.Progress({ storage: treeStorage, key: `${window.VCT_CONFIG_RUNTIME.storageKey}.christmas-tree.v1`,
+  const treeProgress = new window.VCTChristmasProgress.Progress({ storage: treeStorage, locks: navigator.locks, key: `${window.VCT_CONFIG_RUNTIME.storageKey}.christmas-tree.v1`,
     onChange: () => {
       if (treeFrame === null && !disposed) treeFrame = requestAnimationFrame(() => { treeFrame = null; syncTree(); });
     }, onError: message => { treeStorageError = message; }
@@ -29,7 +29,7 @@
   function syncTree() {
     if (disposed) return;
     const record = [...ambient.active.values()].find(item => item.effectId === 'christmas_tree');
-    if (record) ambient.update(record.id, { ...effectParams('christmas_tree'), paused: ambientPaused || config.REDUCED_MOTION === true || document.hidden });
+    if (record) ambient.update(record.id, { ...effectParams('christmas_tree'), paused: effectsPaused || config.REDUCED_MOTION === true || document.hidden });
     window.dispatchEvent(new CustomEvent('vct-tree-status'));
   }
   function apply(next) {
@@ -59,9 +59,9 @@
       if (config[api.effectKey(record.effectId, 'ENABLED')] === false) host.stop(record.id);
     }
     host.configure({ policy: config.STAGE_EFFECT_POLICY, maxActive: config.STAGE_EFFECT_MAX_ACTIVE, queueLimit: config.STAGE_EFFECT_QUEUE_LIMIT,
-      enabled: config.ENABLE_STAGE_EFFECTS !== false && !reduced && !document.hidden });
+      enabled: !effectsPaused && config.ENABLE_STAGE_EFFECTS !== false && !reduced && !document.hidden });
     ambient.configure({ policy: 'overlap', maxActive: 4, queueLimit: 0 });
-    const paused = ambientPaused || reduced || document.hidden;
+    const paused = effectsPaused || reduced || document.hidden;
     for (const record of [...ambient.active.values()]) {
       if (!api.registry.get(record.effectId) || config[api.effectKey(record.effectId, 'ENABLED')] !== true) ambient.stop(record.id);
     }
@@ -89,6 +89,7 @@
   }
   function disabledReason() {
     if (disposed) return 'disabled';
+    if (effectsPaused) return 'effects-paused';
     if (config.ENABLE_STAGE_EFFECTS === false) return 'effects-off';
     if (config.REDUCED_MOTION === true) return 'reduced-motion';
     if (document.hidden) return 'page-hidden';
@@ -126,7 +127,8 @@
     apply(event.detail);
   } };
   const reset = () => { if (!disposed) { treePreviewCount = null; treePreviewGifts = null; apply(window.VCT_CONFIG_RUNTIME.effective); } };
-  const visibility = () => { if (!disposed) apply(config); };
+  const visibility = () => { if (!disposed) { treeProgress.refresh(); apply(config); } };
+  const storageChanged = event => { if (event.key === treeProgress.key) treeProgress.refresh(); };
   function destroy() {
     if (disposed) return;
     disposed = true;
@@ -134,11 +136,13 @@
     treeProgress.destroy(); adapter.destroy(); host.destroy(); ambient.destroy(); widget.destroy(); commentFrame.destroy(); layout.destroy();
     window.removeEventListener('vct-settings-committed', preview); window.removeEventListener('vct-settings-preview', preview); window.removeEventListener('vct-settings-reset-preview', reset);
     document.removeEventListener('visibilitychange', visibility);
+    window.removeEventListener('storage', storageChanged);
   }
   window.addEventListener('vct-settings-preview', preview);
   window.addEventListener('vct-settings-committed', preview);
   window.addEventListener('vct-settings-reset-preview', reset);
   document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('storage', storageChanged);
   window.addEventListener('pagehide', destroy, { once: true });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   apply(config); adapter.start();
@@ -156,8 +160,8 @@
       widget.add({ user: { displayName: 'プレビュー' }, message: { text: 'コメント領域の位置と読みやすさを確認できます。', parts: [{ type: 'text', content: 'コメント領域の位置と読みやすさを確認できます。' }] } });
     },
     effect: id => trigger({}, id), stopLast: () => host.stop(lastRunId),
-    stopAll: () => { host.stopAll(); ambientPaused = true; apply(config); },
-    resumeAmbient: () => { ambientPaused = false; apply(config); },
+    stopAll: () => { effectsPaused = true; apply(config); },
+    resumeEffects: () => { effectsPaused = false; apply(config); },
     treeTest: () => {
       const p = treeSnapshot();
       treePreviewCount = Math.min(Number.MAX_SAFE_INTEGER, p.completed ? p.count + Math.ceil(p.goal / 10) : Math.ceil((p.stage + 1) * p.goal / p.stages));
@@ -172,6 +176,6 @@
     treeEndTest: () => { treePreviewCount = null; treePreviewGifts = null; syncTree(); },
     treeReset: () => { treePreviewCount = null; treePreviewGifts = null; treeProgress.reset(); syncTree(); },
     treeStatus: () => { const p = treeSnapshot(); return `${treePreviewCount === null && treePreviewGifts === null ? '実際の成長' : '成長プレビュー（保存しません）'}：${p.count} / ${p.goal}P・${p.stage} / ${p.stages}段階・ギフト飾り${p.gifts.length}個${treeStorageError ? ' ／ ' + treeStorageError : ''}`; },
-    status: () => `${connectionStatus} / 演出 ${host.active.size}・待機 ${host.queue.length}・常設 ${ambient.active.size}${ambientPaused ? ' / 常設の動きを停止中' : ''}${config.REDUCED_MOTION === true ? ' / テンプレートの動き抑制が有効' : ''}${config.ENABLE_STAGE_EFFECTS === false ? ' / イベント演出OFF' : ''}${document.hidden ? ' / ページ非表示' : ''}`
+    status: () => `${connectionStatus} / 演出 ${host.active.size}・待機 ${host.queue.length}・常設 ${ambient.active.size}${effectsPaused ? ' / 画面演出を全停止中' : ''}${config.REDUCED_MOTION === true ? ' / テンプレートの動き抑制が有効' : ''}${config.ENABLE_STAGE_EFFECTS === false ? ' / イベント演出OFF' : ''}${document.hidden ? ' / ページ非表示' : ''}`
   };
 })();

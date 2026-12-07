@@ -45,7 +45,7 @@ async function main() {
     assert.equal(await snow.evaluate(el => el.style.left), '80px');
     assert.equal(await snow.evaluate(el => el.style.width), '900px');
     assert.equal(await lights.locator('i').first().evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
-    await page.evaluate(() => window.VCT_STAGE_PREVIEW.resumeAmbient());
+    await page.evaluate(() => window.VCT_STAGE_PREVIEW.resumeEffects());
     assert.equal(await flake.evaluate(el => getComputedStyle(el).animationPlayState), 'running');
     await page.reload(); await page.evaluate(() => window.VCTStage.effectsReady);
     assert.equal(await snow.locator('i').count(), 96); assert.equal(await lights.locator('i').count(), 30);
