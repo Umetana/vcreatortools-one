@@ -14,7 +14,7 @@
 - `VCT_SB_V2/`
 - `VCT_SB_V2_UI/`
 - `VCT_Stage_FX/`
-- [VCT Christmas Stage FX V3](VCT_Christmas_StageFX_V3/README.md)（クリスマス演出・開発版0.2.0）
+- [VCT Christmas Stage FX V3](VCT_Christmas_StageFX_V3/README.md)（クリスマス演出・1.0.0）
 - `VCT_clock_V2/`
 - `comment_raid_base_v2/`
 - `custom_base_template_V2_8_dev/`
@@ -30,7 +30,7 @@
 
 ## 共通ライブラリ
 
-クリスマス版のV3はコメント表示基盤の世代、0.2.0は製品の開発バージョンです。開発元の`VCT_Christmas_StageFX_dev`は試運転中の参照先として残し、このリポジトリでは正式名で管理します。フォルダ名変更で設定・ツリー成長の保存先も変わり、自動移行はしません。同期対象は製品コード・素材・ライセンス・仕様書・試験コードで、試験コード内のフォルダ参照だけ正式名へ合わせています。わんコメが用意する`__origin`は同梱しません。
+クリスマス版のV3はコメント表示基盤の世代、1.0.0は製品バージョンです。開発元の`VCT_Christmas_StageFX_dev`は既存のOBSソースの参照先として残し、このリポジトリでは正式名で管理します。フォルダ名変更で設定・ツリー成長の保存先も変わり、自動移行はしません。同期対象は製品コード・素材・ライセンス・仕様書・試験コードで、試験コード内のフォルダ参照だけ正式名へ合わせています。わんコメが用意する`__origin`は同梱しません。
 
 - `_vct_core/`: VCT SDK 2系・共有IndexedDB基盤。SDK 1系の凍結版も互換用に保持します。
 - `_vct_lib/`: 共通UI部品。
@@ -40,7 +40,7 @@
 
 `__Release/` に現行パッケージを配置します。テンプレートが参照する共通ライブラリと、わんコメが用意する `__origin` が必要です。わんコメ本体は同梱しません。
 
-- [VCT Christmas Stage FX V3](./__Release/VCT_Christmas_StageFX_V3.zip)（クリスマス演出・開発版0.2.0）
+- [VCT Christmas Stage FX V3](./__Release/VCT_Christmas_StageFX_V3.zip)（クリスマス演出・1.0.0）
 
 ## 旧版の保管
 

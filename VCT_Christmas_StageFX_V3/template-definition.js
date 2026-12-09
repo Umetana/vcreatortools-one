@@ -2,7 +2,7 @@
 window.VCT_TEMPLATE_DEFINITION = {
   "templateId": "vct_christmas_stage_fx",
   "schemaVersion": 1,
-  "templateVersion": "0.2.0",
+  "templateVersion": "1.0.0",
   "contractFile": "christmas-stage-fx-contract.js",
   "definitionScripts": [
     "config_default.js",

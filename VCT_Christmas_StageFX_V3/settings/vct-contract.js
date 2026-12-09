@@ -39,7 +39,7 @@ const factory = typeof module === 'object' && module.exports ? module.exports : 
 const contract = factory.create({
   "templateId": "vct_christmas_stage_fx",
   "schemaVersion": 1,
-  "templateVersion": "0.2.0",
+  "templateVersion": "1.0.0",
   "sections": {
     "stage": {
       "title": "ステージ",
