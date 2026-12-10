@@ -34,6 +34,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 開発中は、利用者向けの機能が揃った区切りで `4.0.0-dev.N` の末尾を進める。同じ区切りに含まれる修正や内部整理は同じ版にまとめる。版を更新する際は、[app.js](app.js) の `templateVersion`、[template.json](template.json) のテンプレート名、[README](README.md) の見出しを同じコミットで揃える。ビルダーのタイトルと公開プリセットの最低対応版の判定は `templateVersion` を使う。設定JSONの `schemaVersion` は独立して管理する。
 
+カードの書体を指定する場合は、設定JSONの `font` に `{"kind":"sans"}`、`{"kind":"serif"}`、`{"kind":"mono"}`、または `{"kind":"local","name":"書体名"}` を入れる。省略すると標準書体になる。公開プリセットに `font` を含める場合、最低対応版を `4.0.0-dev.14` 以降にする。
+
 ## 演出を追加する手順
 
 1. 発動条件と描画先を決める。カード装飾は `renderCard` から `decorate` を呼び、カードの削除と同時に消える。画面演出は `receive` から `screen.play` を呼び、Underbarでも支援イベントの受信時に発動する。

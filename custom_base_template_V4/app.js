@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.0.0-dev.13';
+  const templateVersion = '4.0.0-dev.14';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -148,6 +148,19 @@
     { key: 'scale', label: '倍率', min: 0.1, max: 3, initial: 1 }
   ];
   const defaultPlacement = () => Object.fromEntries(placementFields.map(f => [f.key, f.initial]));
+  const fontChoices = {
+    default: { label: '標準', family: '' },
+    sans: { label: 'ゴシック', family: 'Meiryo, "Hiragino Kaku Gothic ProN", var(--default-font)' },
+    serif: { label: '明朝', family: '"Yu Mincho", "Hiragino Mincho ProN", serif' },
+    mono: { label: '等幅', family: 'Consolas, "MS Gothic", monospace' }
+  };
+  const maxFontNameLength = 128;
+  const validFontName = name => typeof name === 'string' && name.length > 0 &&
+    name.length <= maxFontNameLength && name === name.trim() && !/[\p{Cc}\u2028\u2029]/u.test(name);
+  function cardFont(font) {
+    if (font?.kind === 'local') return JSON.stringify(font.name) + ', var(--default-font)';
+    return fontChoices[font?.kind ?? 'default'].family;
+  }
   const preset = () => ({
     schemaVersion: 1, layout: 'vertical-stack', fontSize: 24,
     underbar: { textMode: 'ellipsis' },
@@ -338,7 +351,7 @@
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
     if (!['vertical-stack', 'popup', 'underbar'].includes(value.layout)) throw Error('未対応の表示方式です。');
-    if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'components', 'messageDisplay', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
+    if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
         && !layoutOptions.some(group => group.key === k))) throw Error('未対応の設定項目があります。');
     if ('messageDisplay' in value) {
       const options = value.messageDisplay;
@@ -412,6 +425,14 @@
             (f.key === 'scale' || Number.isInteger(p[f.key])))) throw Error('配置と倍率を確認してください。');
     }
     if (!Number.isInteger(value.fontSize) || value.fontSize < 12 || value.fontSize > 64) throw Error('文字サイズは12～64の整数で指定してください。');
+    if ('font' in value) {
+      const font = value.font;
+      if (!font || typeof font.kind !== 'string' || (font.kind === 'local'
+        ? Object.keys(font).length !== 2 || !validFontName(font.name)
+        : Object.keys(font).length !== 1 || !Object.hasOwn(fontChoices, font.kind))) {
+        throw Error('コメントの書体設定を確認してください。');
+      }
+    }
     const parts = value.components;
     if (!Array.isArray(parts) || parts.length !== 3 ||
         !parts.every(p => p && typeof p.id === 'string' && Object.hasOwn(labels, p.id) && typeof p.enabled === 'boolean' && Object.keys(p).length === 2) ||
@@ -569,7 +590,11 @@
   function render() {
     messageScroller.clear();
     syncExportedJson();
-    stage.style.fontSize = config.fontSize + 'px';
+    const fontSize = config.fontSize + 'px';
+    const family = cardFont(config.font);
+    const textMetricsChanged = stage.style.fontSize !== fontSize || stage.style.getPropertyValue('--comment-font') !== family;
+    stage.style.fontSize = fontSize;
+    stage.style.setProperty('--comment-font', family);
     applyCardStyle();
     applyCategoryPalette();
     board.configure(config.giftBoard);
@@ -610,7 +635,7 @@
       const next = { UNDERBAR_DIRECTION: u.direction, UNDERBAR_LANES: u.lanes, UNDERBAR_LANE_MODE: u.laneMode,
         UNDERBAR_LANE_GAP: u.laneGap, UNDERBAR_SPEED: u.speed, UNDERBAR_GAP: u.gap, UNDERBAR_SCALE: u.scale,
         UNDERBAR_BOTTOM: u.bottom, UNDERBAR_QUEUE: u.queue, UNDERBAR_WIDTH: u.width };
-      if (Object.keys(next).some(key => tickerSettings?.[key] !== next[key])) ticker.reset();
+      if (textMetricsChanged || Object.keys(next).some(key => tickerSettings?.[key] !== next[key])) ticker.reset();
       tickerSettings = next;
       cards.style.setProperty('--ticker-width', u.width + 'px');
       if (wasUnderbar && items.length === cards.children.length) {
@@ -690,7 +715,13 @@
     <fieldset id="card-emoji-options" hidden><legend>カードの絵文字装飾</legend>
       <div class="positions card-style-fields">${appearanceFields({ id: 'card-emoji' }, cardEmojiFields)}</div>
     </fieldset>
-    <label>文字サイズ（px） <input id="size" type="number" min="12" max="64" step="1"></label>
+    <div class="font-choices" role="group" aria-label="コメントの書体">
+      ${Object.entries(fontChoices).map(([kind, { label }]) => `<button type="button" data-font-kind="${kind}" aria-pressed="false">${label}</button>`).join('')}
+    </div>
+    <div class="positions font-fields">
+      <label>フォント名（手入力） <input id="font-name" type="text" maxlength="${maxFontNameLength}" spellcheck="false"></label>
+      <label>文字サイズ（px） <input id="size" type="number" min="12" max="64" step="1"></label>
+    </div>
     </fieldset>
     ${appearanceGroups.map(group => `<fieldset id="${group.id}-options"><legend>${group.label}</legend>
       ${group.key === 'areaStyle' ? '<p id="area-style-hint" hidden>ここでの変更は、縦積みと基準位置ポップアップに反映されます。</p>' : ''}
@@ -760,6 +791,8 @@
   const get = selector => panel.querySelector(selector);
   const status = message => { get('output').textContent = message; };
   const size = get('#size');
+  const fontName = get('#font-name');
+  const fontButtons = panel.querySelectorAll('[data-font-kind]');
   const json = get('#json');
   let followSettings = false;
   function writeConfigJson() {
@@ -1091,6 +1124,7 @@
     refreshGiftColor();
     refreshAppearanceInputs();
     size.value = config.fontSize;
+    refreshFontInputs();
     const rain = rainSettings();
     get('#rain-enabled').checked = rain.enabled;
     get('#rain-emoji').value = rain.emoji;
@@ -1149,6 +1183,30 @@
     });
     get('#parts').replaceChildren(...rows);
   }
+  function refreshFontInputs() {
+    const kind = config.font?.kind ?? 'default';
+    for (const button of fontButtons) button.setAttribute('aria-pressed', String(button.dataset.fontKind === kind));
+    fontName.value = kind === 'local' ? config.font.name : '';
+  }
+  for (const button of fontButtons) {
+    button.onclick = () => {
+      const kind = button.dataset.fontKind;
+      if (kind === 'default') delete config.font;
+      else config.font = { kind };
+      refreshFontInputs();
+      render();
+    };
+  }
+  fontName.onchange = () => {
+    const name = fontName.value.trim();
+    if (!name && config.font?.kind === 'local') delete config.font;
+    if (name) {
+      if (validFontName(name)) config.font = { kind: 'local', name };
+      else status('インストール済みフォントの名前を確認してください。');
+    }
+    refreshFontInputs();
+    render();
+  };
   size.onchange = () => {
     if (size.value && size.validity.valid) config.fontSize = size.valueAsNumber;
     else status('文字サイズは12～64の整数で指定してください。');
