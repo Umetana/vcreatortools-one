@@ -4,6 +4,7 @@
 
 ## 現行テンプレート
 
+- [VCT Comment Builder](VCT_Comment_Builder/README.md)（コメント表示テンプレート・ローカル版 4.0.0）
 - `CRB_Nonogram_V2/`
 - `CRB_sweetsheaven_v2/`
 - `Ms.Bridge_V2/`
@@ -40,6 +41,7 @@
 
 `__Release/` に現行パッケージを配置します。テンプレートが参照する共通ライブラリと、わんコメが用意する `__origin` が必要です。わんコメ本体は同梱しません。
 
+- [VCT Comment Builder 4.0.0 ZIP](./__Release/VCT_Comment_Builder-v4.0.0.zip)（ローカル版）
 - [VCT Christmas Stage FX V3](./__Release/VCT_Christmas_StageFX_V3.zip)（クリスマス演出・1.0.0）
 
 ## 旧版の保管

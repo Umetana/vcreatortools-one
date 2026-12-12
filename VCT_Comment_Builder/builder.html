@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VCT Comment Builder</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="lib/card-flash.css">
+</head>
+<body data-mode="builder">
+  <header class="builder-header">
+    <h1>VCT Comment Builder <small id="builder-version"></small></h1>
+    <div class="builder-header-actions">
+      <button id="open-presets" type="button" aria-haspopup="dialog">プリセットを選ぶ</button>
+      <button id="open-my-settings" type="button" aria-haspopup="dialog">マイ設定</button>
+    </div>
+  </header>
+  <dialog id="my-settings" aria-labelledby="my-settings-title">
+    <div class="preset-picker-heading">
+      <h2 id="my-settings-title">マイ設定</h2>
+      <form method="dialog"><button type="submit" autofocus>閉じる</button></form>
+    </div>
+    <p>編集中の設定を、このブラウザーに5件まで名前付きで保存できます。</p>
+    <form id="my-settings-confirm" hidden>
+      <p id="my-settings-action"></p>
+      <div id="my-settings-name-field"><label>設定名<input id="my-settings-name" type="text" maxlength="40"></label></div>
+      <div class="json-actions">
+        <button id="my-settings-submit" type="submit">保存する</button>
+        <button id="my-settings-cancel" type="button">キャンセル</button>
+      </div>
+    </form>
+    <p id="my-settings-status" role="status" hidden></p>
+    <ul id="my-settings-list"></ul>
+  </dialog>
+  <main class="preview">
+    <h2>配信プレビュー <small>1920 × 1080</small></h2>
+    <div id="viewport"><div id="stage" aria-label="コメント表示"><div id="cards"></div></div></div>
+    <div id="preview-controls"></div>
+  </main>
+
+  <script src="lib/display.js"></script>
+  <script src="lib/placement-editor.js"></script>
+  <script src="lib/underbar.js"></script>
+  <script src="lib/gift-board.js"></script>
+  <script src="lib/effects.js"></script>
+  <script src="lib/builder-presets.js"></script>
+  <script src="lib/builder-settings.js"></script>
+  <script src="lib/google-fonts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
