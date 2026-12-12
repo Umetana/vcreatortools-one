@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.0.0-dev.18';
+  const templateVersion = '4.0.0-dev.23';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -162,9 +162,34 @@
   const maxFontNameLength = 128;
   const validFontName = name => typeof name === 'string' && name.length > 0 &&
     name.length <= maxFontNameLength && name === name.trim() && !/[\p{Cc}\u2028\u2029]/u.test(name);
+  const { families: googleFonts, validName: validGoogleFontName, create: createGoogleFontLoader } = window.VCTGoogleFonts;
+  const fontSources = { standard: '標準候補', local: 'ローカル', google: 'Google Fonts（試験）' };
+  const googleFontLoader = createGoogleFontLoader((name, state) => {
+    if (config.font?.kind !== 'google' || config.font.name !== name) return;
+    const register = pendingGoogleFontRegistration === name;
+    if (register) pendingGoogleFontRegistration = undefined;
+    refreshGoogleFontStatus();
+    if (state === 'ready') {
+      render();
+      if (register) updateGoogleFontFavorite(name, true);
+    }
+  });
   function cardFont(font) {
-    if (font?.kind === 'local') return JSON.stringify(font.name) + ', var(--default-font)';
+    if (font?.kind !== 'google' || font.name !== pendingGoogleFontRegistration) pendingGoogleFontRegistration = undefined;
+    if (font?.kind === 'google') {
+      googleFontLoader.load(font.name);
+      return googleFontLoader.status(font.name) === 'ready' ? JSON.stringify(font.name) + ', var(--default-font)' : '';
+    }
+    googleFontLoader.clear();
+    if (font?.kind === 'local') return font.name ? JSON.stringify(font.name) + ', var(--default-font)' : '';
     return fontChoices[font?.kind ?? 'default'].family;
+  }
+  function validFont(font) {
+    if (!font || typeof font.kind !== 'string') return false;
+    const count = Object.keys(font).length;
+    if (font.kind === 'local') return count === 2 && (font.name === '' || validFontName(font.name));
+    if (font.kind === 'google') return count === 2 && validGoogleFontName(font.name);
+    return count === 1 && Object.hasOwn(fontChoices, font.kind);
   }
   const preset = () => ({
     schemaVersion: 1, layout: 'vertical-stack', fontSize: 24,
@@ -449,14 +474,7 @@
             (f.key === 'scale' || Number.isInteger(p[f.key])))) throw Error('配置と倍率を確認してください。');
     }
     if (!Number.isInteger(value.fontSize) || value.fontSize < 12 || value.fontSize > 64) throw Error('文字サイズは12～64の整数で指定してください。');
-    if ('font' in value) {
-      const font = value.font;
-      if (!font || typeof font.kind !== 'string' || (font.kind === 'local'
-        ? Object.keys(font).length !== 2 || !validFontName(font.name)
-        : Object.keys(font).length !== 1 || !Object.hasOwn(fontChoices, font.kind))) {
-        throw Error('コメントの書体設定を確認してください。');
-      }
-    }
+    if ('font' in value && !validFont(value.font)) throw Error('コメントの書体設定を確認してください。');
     const parts = value.components;
     if (!Array.isArray(parts) || parts.length !== 3 ||
         !parts.every(p => p && typeof p.id === 'string' && Object.hasOwn(labels, p.id) && typeof p.enabled === 'boolean' && Object.keys(p).length === 2) ||
@@ -759,13 +777,28 @@
     <fieldset id="card-emoji-options" hidden><legend>カードの絵文字装飾</legend>
       <div class="positions card-style-fields">${appearanceFields({ id: 'card-emoji' }, cardEmojiFields)}</div>
     </fieldset>
-    <div class="font-choices" role="group" aria-label="コメントの書体">
-      ${Object.entries(fontChoices).map(([kind, { label }]) => `<button type="button" data-font-kind="${kind}" aria-pressed="false">${label}</button>`).join('')}
+    <div class="font-choices" role="group" aria-label="書体の指定方法">
+      ${Object.entries(fontSources).map(([source, label]) => `<button type="button" data-font-source="${source}" aria-pressed="false">${label}</button>`).join('')}
     </div>
     <div class="positions font-fields">
-      <label>フォント名（手入力） <input id="font-name" type="text" maxlength="${maxFontNameLength}" spellcheck="false"></label>
+      <div>
+        <div id="font-standard-options" class="font-choices" role="group" aria-label="コメントの書体">
+          ${Object.entries(fontChoices).map(([kind, { label }]) => `<button type="button" data-font-kind="${kind}" aria-pressed="false">${label}</button>`).join('')}
+        </div>
+        <label id="font-local-options" hidden>フォント名（手入力） <input id="font-name" type="text" maxlength="${maxFontNameLength}" spellcheck="false"></label>
+        <div id="font-google-options" hidden>
+          <label>Google Fontsの書体 <select id="font-google">${googleFonts.map(name => `<option>${name}</option>`).join('')}</select></label>
+          <div class="google-font-entry">
+            <label>Google Fonts名（手入力） <input id="font-google-name" type="text" maxlength="${maxFontNameLength}" spellcheck="false"></label>
+            <button id="font-google-apply" type="button" aria-label="Google Fonts名を適用">適用</button>
+          </div>
+          ${builder ? '<button id="font-google-favorite" type="button" disabled>書体を登録</button>' : ''}
+        </div>
+      </div>
       <label>文字サイズ（px） <input id="size" type="number" min="12" max="64" step="1"></label>
     </div>
+    <p id="font-google-status" role="status" hidden></p>
+    <button id="font-google-retry" type="button" hidden>Google Fontsを再試行</button>
     </fieldset>
     ${appearanceGroups.map(group => `<fieldset id="${group.id}-options"><legend>${group.label}</legend>
       ${group.key === 'areaStyle' ? '<p id="area-style-hint" hidden>ここでの変更は、縦積みと基準位置ポップアップに反映されます。</p>' : ''}
@@ -835,11 +868,54 @@
     <button id="save">設定を保存</button>
     <output aria-live="polite"></output>`;
   document.body.append(panel);
+  const choiceDialog = builder ? null : window.VCTChoiceDialog?.create({ mount: document.querySelector('#settings-choice-dialog') });
+  if (choiceDialog) {
+    for (const select of panel.querySelectorAll('select')) {
+      const label = select.labels[0];
+      const caption = document.createElement('span');
+      caption.id = select.id + '-caption';
+      caption.textContent = label.firstChild.textContent.trim();
+      label.firstChild.replaceWith(caption);
+      const trigger = choiceDialog.attach(select, { label: caption.textContent });
+      trigger.id = select.id + '-choice';
+      trigger.setAttribute('aria-haspopup', 'dialog');
+      trigger.setAttribute('aria-labelledby', caption.id + ' ' + trigger.id);
+      label.htmlFor = trigger.id;
+      select.hidden = true;
+    }
+    const overlay = choiceDialog.overlay;
+    const title = overlay.querySelector('.vct-cd-title');
+    title.id = 'settings-choice-title';
+    overlay.setAttribute('aria-labelledby', title.id);
+    overlay.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const first = overlay.querySelector('input:checked:not(:disabled)') ?? overlay.querySelector('input:not(:disabled)') ??
+        overlay.querySelector('.vct-cd-cancel');
+      const last = overlay.querySelector('.vct-cd-confirm');
+      if (event.shiftKey && event.target === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && event.target === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+  }
   const get = selector => panel.querySelector(selector);
   const status = message => { get('output').textContent = message; };
   const size = get('#size');
   const fontName = get('#font-name');
   const fontButtons = panel.querySelectorAll('[data-font-kind]');
+  const fontSourceButtons = panel.querySelectorAll('[data-font-source]');
+  const googleFontSelect = get('#font-google');
+  const googleFontInput = get('#font-google-name');
+  const googleFontFavorite = get('#font-google-favorite');
+  const googleFontFavoritesKey = 'vct-comment-v4:google-font-favorites';
+  let googleFontFavorites = builder ? readGoogleFontFavorites() : [];
+  let pendingGoogleFontRegistration;
+  let standardFont = 'default';
+  let localFontName = '';
+  let googleFontName = googleFonts[0];
   const json = get('#json');
   let followSettings = false;
   function writeConfigJson() {
@@ -911,6 +987,7 @@
     document.body.append(boardLauncher);
   }
   window.addEventListener('keydown', event => {
+    if (event.defaultPrevented) return;
     if (event.key === 'Escape' && boardEdit.getAttribute('aria-pressed') === 'true') board.setEditing(false);
   });
   const boardInputs = [...panel.querySelectorAll('.board-kind')];
@@ -1239,30 +1316,134 @@
     });
     get('#parts').replaceChildren(...rows);
   }
+  function refreshGoogleFontStatus() {
+    const active = config.font?.kind === 'google';
+    const state = active && googleFontLoader.status(config.font.name);
+    const message = get('#font-google-status');
+    message.hidden = !active;
+    message.textContent = state === 'ready' ? 'Google Fontsを読み込みました。'
+      : state === 'failed' ? '書体を読み込めなかったため、標準書体で表示しています。'
+      : active ? '書体を読み込んでいます。' : '';
+    get('#font-google-retry').hidden = state !== 'failed';
+    refreshGoogleFontFavorite();
+  }
+  function refreshGoogleFontFavorite() {
+    if (!googleFontFavorite) return;
+    const name = googleFontInput.value.trim();
+    const applied = config.font?.kind === 'google' && config.font.name === name;
+    const registered = applied && googleFontFavorites.includes(name);
+    googleFontFavorite.textContent = registered ? '登録を解除' : '書体を登録';
+    googleFontFavorite.disabled = !validGoogleFontName(name) ||
+      (applied && !registered && googleFontLoader.status(name) !== 'ready');
+  }
+  function readGoogleFontFavorites() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(googleFontFavoritesKey));
+      return Array.isArray(saved) ? [...new Set(saved.filter(validGoogleFontName))] : [];
+    } catch { return []; }
+  }
+  function refreshGoogleFontOptions() {
+    googleFontSelect.replaceChildren(...googleFonts.map(name => new Option(name, name)));
+    if (googleFontFavorites.length) {
+      const group = document.createElement('optgroup');
+      group.label = '登録済み';
+      group.append(...googleFontFavorites.map(name => new Option(name, name)));
+      googleFontSelect.append(group);
+    }
+    if (!googleFonts.includes(googleFontName) && !googleFontFavorites.includes(googleFontName)) {
+      googleFontSelect.add(new Option(googleFontName, googleFontName));
+    }
+    googleFontSelect.value = googleFontName;
+    choiceDialog?.refresh(googleFontSelect);
+  }
   function refreshFontInputs() {
     const kind = config.font?.kind ?? 'default';
-    for (const button of fontButtons) button.setAttribute('aria-pressed', String(button.dataset.fontKind === kind));
-    fontName.value = kind === 'local' ? config.font.name : '';
+    const source = kind === 'local' || kind === 'google' ? kind : 'standard';
+    if (source === 'standard') standardFont = kind;
+    if (source === 'local') localFontName = config.font.name;
+    if (source === 'google') googleFontName = config.font.name;
+    for (const button of fontSourceButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.fontSource === source));
+      get('#font-' + button.dataset.fontSource + '-options').hidden = button.dataset.fontSource !== source;
+    }
+    for (const button of fontButtons) button.setAttribute('aria-pressed', String(button.dataset.fontKind === standardFont));
+    fontName.value = localFontName;
+    refreshGoogleFontOptions();
+    googleFontInput.value = googleFontName;
+    refreshGoogleFontStatus();
   }
-  for (const button of fontButtons) {
+  function setFont(font, register = false) {
+    pendingGoogleFontRegistration = register ? font.name : undefined;
+    if (font.kind === 'default') delete config.font;
+    else config.font = font;
+    render();
+    refreshFontInputs();
+  }
+  for (const button of fontSourceButtons) {
     button.onclick = () => {
-      const kind = button.dataset.fontKind;
-      if (kind === 'default') delete config.font;
-      else config.font = { kind };
-      refreshFontInputs();
-      render();
+      const source = button.dataset.fontSource;
+      setFont(source === 'standard' ? { kind: standardFont } :
+        { kind: source, name: source === 'local' ? localFontName : googleFontName });
     };
   }
+  for (const button of fontButtons) button.onclick = () => setFont({ kind: button.dataset.fontKind });
   fontName.onchange = () => {
     const name = fontName.value.trim();
-    if (!name && config.font?.kind === 'local') delete config.font;
-    if (name) {
-      if (validFontName(name)) config.font = { kind: 'local', name };
-      else status('インストール済みフォントの名前を確認してください。');
+    if (!name || validFontName(name)) setFont({ kind: 'local', name });
+    else {
+      fontName.value = localFontName;
+      status('インストール済みフォントの名前を確認してください。');
     }
-    refreshFontInputs();
-    render();
   };
+  googleFontSelect.onchange = () => setFont({ kind: 'google', name: googleFontSelect.value });
+  function applyGoogleFontName() {
+    const name = googleFontInput.value.trim();
+    if (validGoogleFontName(name)) setFont({ kind: 'google', name });
+    else get('#font-google-status').textContent = 'Google Fontsの書体名を1つ入力してください。';
+  }
+  get('#font-google-apply').onclick = applyGoogleFontName;
+  googleFontInput.onkeydown = event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    applyGoogleFontName();
+  };
+  get('#font-google-retry').onclick = () => {
+    googleFontLoader.retry(googleFontName);
+    refreshGoogleFontStatus();
+  };
+  function updateGoogleFontFavorite(name, register) {
+    const saved = readGoogleFontFavorites().filter(font => font !== name);
+    const next = register ? [...saved, name] : saved;
+    try {
+      localStorage.setItem(googleFontFavoritesKey, JSON.stringify(next));
+    } catch {
+      get('#font-google-status').textContent = '書体の登録を更新できませんでした。';
+      return;
+    }
+    googleFontFavorites = next;
+    refreshGoogleFontOptions();
+    refreshGoogleFontStatus();
+    get('#font-google-status').textContent = register ? '書体を登録しました。' : '書体の登録を解除しました。';
+  }
+  if (googleFontFavorite) {
+    googleFontInput.addEventListener('input', refreshGoogleFontFavorite);
+    googleFontFavorite.onclick = () => {
+      const name = googleFontInput.value.trim();
+      if (!validGoogleFontName(name)) return;
+      if (config.font?.kind !== 'google' || config.font.name !== name) {
+        setFont({ kind: 'google', name }, !googleFontFavorites.includes(name));
+      } else {
+        const registered = googleFontFavorites.includes(name);
+        if (registered || googleFontLoader.status(name) === 'ready') updateGoogleFontFavorite(name, !registered);
+      }
+    };
+    window.addEventListener('storage', event => {
+      if (event.key !== googleFontFavoritesKey && event.key !== null) return;
+      googleFontFavorites = readGoogleFontFavorites();
+      refreshGoogleFontOptions();
+      refreshGoogleFontStatus();
+    });
+  }
   size.onchange = () => {
     if (size.value && size.validity.valid) config.fontSize = size.valueAsNumber;
     else status('文字サイズは12～64の整数で指定してください。');
@@ -1302,6 +1483,7 @@
     get('#card-emoji-options').hidden = kind !== 'emoji';
     for (const field of flashFields) get('#flash-' + field.key).value = flashValue(field);
     for (const field of cardEmojiFields) get('#card-emoji-' + field.key).value = config.cardEmoji?.[field.key] ?? field.initial;
+    choiceDialog?.refresh();
   }
   for (const field of flashFields) {
     const input = get('#flash-' + field.key);
@@ -1702,6 +1884,7 @@
     close.type = 'button';
     close.textContent = '閉じる';
     close.onclick = () => {
+      choiceDialog?.close();
       for (const id of ['#edit-area', '#edit-popup', '#edit-underbar']) get(id).checked = false;
       updatePlacementControls();
       panel.hidden = true;

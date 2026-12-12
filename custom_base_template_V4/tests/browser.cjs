@@ -52,6 +52,25 @@ async function run() {
       await page.locator('#json').fill(source);
       await page.locator('#load').click();
     }
+    async function selectObs(page, id, value) {
+      const trigger = page.locator(`#${id}-choice`);
+      await trigger.click();
+      const dialog = page.locator('.vct-cd-overlay');
+      await dialog.locator(`input[value="${value}"]`).check();
+      await dialog.getByRole('button', { name: '決定', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.locator(`#${id}`).inputValue(), value);
+    }
+    assert.equal(await panel.evaluate(el => Math.round(el.getBoundingClientRect().width)), 520);
+    assert.equal(await obs.locator('#layout').isVisible(), false);
+    const layoutChoice = obs.getByRole('button', { name: '表示方式 縦積み' });
+    await layoutChoice.click();
+    const layoutDialog = obs.getByRole('dialog', { name: '表示方式', exact: true });
+    await layoutDialog.getByRole('radio', { name: 'ポップアップ', exact: true }).check();
+    await obs.keyboard.press('Escape');
+    await layoutDialog.waitFor({ state: 'hidden' });
+    assert.equal(await obs.locator('#layout').inputValue(), 'vertical-stack');
+    assert.ok(await layoutChoice.evaluate(el => document.activeElement === el));
     await size(builder, '31');
     await builder.getByRole('button', { name: '本文を前へ' }).click();
     await builder.getByLabel('アイコン', {exact:true}).uncheck();
@@ -66,9 +85,11 @@ async function run() {
     assert.deepEqual(await obs.locator('.card > *').evaluateAll(els => els.map(el => el.className)), ['message','name']);
     const family = page => page.locator('#cards .card').first().evaluate(el => getComputedStyle(el).fontFamily);
     const fontChoices = page => page.getByRole('group', { name: 'コメントの書体' });
+    const fontSources = page => page.getByRole('group', { name: '書体の指定方法' });
     await fontChoices(builder).getByRole('button', { name: '明朝' }).click();
     assert.match(await family(builder), /Yu Mincho/);
     assert.deepEqual(JSON.parse(await dump(builder)).font, { kind: 'serif' });
+    await fontSources(builder).getByRole('button', { name: 'ローカル' }).click();
     const fontName = builder.getByLabel('フォント名（手入力）');
     await fontName.fill('  Courier New  ');
     await fontName.press('Enter');
@@ -81,9 +102,91 @@ async function run() {
     await load(obs, JSON.stringify({ ...JSON.parse(localFontSettings), font: { kind: 'local', name: 'Courier\nNew' } }));
     assert.match(await obs.locator('output').innerText(), /書体設定/);
     assert.match(await family(obs), /^"Courier New"/);
+    await fontSources(obs).getByRole('button', { name: '標準候補' }).click();
     await fontChoices(obs).getByRole('button', { name: '標準' }).click();
     assert.equal(JSON.parse(await dump(obs)).font, undefined);
     assert.match(await family(obs), /^"Yu Gothic UI"/);
+    const fontEndpoint = 'https://fonts.googleapis.com/css2?**';
+    const fontRequests = [];
+    let allowFont = false;
+    await builder.route(fontEndpoint, route => {
+      const params = new URL(route.request().url()).searchParams;
+      fontRequests.push([...params]);
+      const name = params.get('family').split(':')[0];
+      return allowFont ? route.fulfill({ contentType: 'text/css',
+        body: `@font-face { font-family: "${name}"; src: local("Arial"); font-weight: 400 700; }` })
+        : route.abort();
+    });
+    allowFont = true;
+    await fontSources(builder).getByRole('button', { name: 'Google Fonts（試験）' }).click();
+    await builder.getByText('Google Fontsを読み込みました。').waitFor();
+    const registerFont = builder.getByRole('button', { name: '書体を登録' });
+    const registeredFonts = page => page.locator('#font-google optgroup[label="登録済み"] option');
+    const googleNameField = builder.getByLabel('Google Fonts名（手入力）');
+    await googleNameField.fill('Hachi Maru Pop');
+    await registerFont.click();
+    await builder.getByText('書体を登録しました。', { exact: true }).waitFor();
+    assert.deepEqual(await registeredFonts(builder).allTextContents(), ['Hachi Maru Pop']);
+    assert.equal(await builder.locator('#font-google').inputValue(), 'Hachi Maru Pop');
+    await builder.getByRole('button', { name: '登録を解除' }).click();
+    allowFont = false;
+    await builder.locator('#font-google').selectOption('Noto Serif JP');
+    const failedFont = /標準書体で表示しています/;
+    await builder.getByText(failedFont).waitFor();
+    assert.match(await family(builder), /^"Yu Gothic UI"/);
+    const googleConfig = await dump(builder);
+    assert.deepEqual(JSON.parse(googleConfig).font, { kind: 'google', name: 'Noto Serif JP' });
+    await load(obs, googleConfig);
+    await obs.getByText(failedFont).waitFor();
+    assert.equal(await obs.locator('#font-google-choice').textContent(), 'Noto Serif JP');
+    assert.deepEqual(JSON.parse(await dump(obs)).font, JSON.parse(googleConfig).font);
+    await load(obs, JSON.stringify({ ...JSON.parse(googleConfig), font: { kind: 'google', name: 'Noto Serif JP:wght@400' } }));
+    assert.match(await obs.locator('output').textContent(), /書体設定/);
+    allowFont = true;
+    await builder.getByRole('button', { name: 'Google Fontsを再試行' }).click();
+    await builder.getByText('Google Fontsを読み込みました。').waitFor();
+    assert.match(await family(builder), /^"Noto Serif JP"/);
+    assert.deepEqual(fontRequests.at(-1), [['family', 'Noto Serif JP:wght@400;700'], ['display', 'swap']]);
+    allowFont = false;
+    await googleNameField.fill('  Dela Gothic One  ');
+    await googleNameField.press('Enter');
+    await builder.getByText(failedFont).waitFor();
+    const customGoogleConfig = await dump(builder);
+    assert.deepEqual(JSON.parse(customGoogleConfig).font, { kind: 'google', name: 'Dela Gothic One' });
+    assert.deepEqual(fontRequests.at(-1), [['family', 'Dela Gothic One'], ['display', 'swap']]);
+    await load(obs, customGoogleConfig);
+    await obs.getByText(failedFont).waitFor();
+    assert.equal(await obs.locator('#font-google-choice').textContent(), 'Dela Gothic One');
+    assert.equal(await obs.getByLabel('Google Fonts名（手入力）').inputValue(), 'Dela Gothic One');
+    assert.match(await family(obs), /^"Yu Gothic UI"/);
+    assert.equal(await obs.locator('#font-google-favorite').count(), 0);
+    assert.equal(await registeredFonts(builder).count(), 0);
+    assert.ok(await registerFont.isDisabled());
+    allowFont = true;
+    await builder.getByRole('button', { name: 'Google Fontsを再試行' }).click();
+    await builder.getByText('Google Fontsを読み込みました。').waitFor();
+    await registerFont.click();
+    assert.deepEqual(await registeredFonts(builder).allTextContents(), ['Dela Gothic One']);
+    assert.deepEqual(JSON.parse(await dump(builder)), JSON.parse(customGoogleConfig));
+    await builder.locator('#font-google').selectOption('Noto Serif JP');
+    await builder.getByText('Google Fontsを読み込みました。').waitFor();
+    await registerFont.click();
+    assert.deepEqual(await builder.locator('#font-google > option').allTextContents(),
+      ['Noto Sans JP', 'Noto Serif JP', 'Zen Maru Gothic']);
+    const reopenedBuilder = await context.newPage();
+    await reopenedBuilder.goto(url('builder.html'));
+    await fontSources(reopenedBuilder).getByRole('button', { name: 'Google Fonts（試験）' }).click();
+    assert.deepEqual(await registeredFonts(reopenedBuilder).allTextContents(), ['Dela Gothic One', 'Noto Serif JP']);
+    await reopenedBuilder.locator('#font-google').selectOption('Dela Gothic One');
+    await reopenedBuilder.getByText(failedFont).waitFor();
+    await reopenedBuilder.getByRole('button', { name: '登録を解除' }).click();
+    assert.deepEqual(await registeredFonts(reopenedBuilder).allTextContents(), ['Noto Serif JP']);
+    assert.equal(JSON.parse(await dump(reopenedBuilder)).font.name, 'Dela Gothic One');
+    await reopenedBuilder.close();
+    await builder.bringToFront();
+    await fontSources(builder).getByRole('button', { name: 'ローカル' }).click();
+    assert.equal(await fontName.inputValue(), 'Courier New');
+    await fontSources(obs).getByRole('button', { name: '標準候補' }).click();
     await load(builder, settings);
     await size(obs, '28');
     await obs.locator('#save').click();
@@ -157,10 +260,10 @@ async function run() {
     assert.equal(await obs.locator('.card').count(), 2);
     await obs.clock.runFor(500);
     assert.equal(await obs.locator('.card').count(), 0);
-    await obs.locator('#popup-position').selectOption('anchor');
+    await selectObs(obs, 'popup-position', 'anchor');
     assert.equal(await obs.locator('#pos-x').isEnabled(), true);
     await obs.locator('#sample').click();
-    await obs.locator('#layout').selectOption('vertical-stack');
+    await selectObs(obs, 'layout', 'vertical-stack');
     await obs.clock.runFor(2000);
     assert.equal(await obs.locator('.card').count(), 1);
     assert.equal(await obs.locator('#pos-x').inputValue(), '120');
@@ -174,7 +277,7 @@ async function run() {
     const rainConfig = await dump(builder);
     await load(obs, rainConfig);
     assert.equal(await dump(obs), rainConfig);
-    await obs.locator('#layout').selectOption('vertical-stack');
+    await selectObs(obs, 'layout', 'vertical-stack');
     await obs.locator('#sample').click();
     await obs.locator('#membership').click();
     assert.equal(await obs.locator('.rain-layer span').count(), 0);
@@ -287,7 +390,7 @@ async function run() {
     assert.equal(await builder.locator('#showUserFlags').isChecked(), false);
     await load(builder, builderSettings);
     await obs.evaluate(() => window.callbacks.clear());
-    await obs.locator('#layout').selectOption('underbar');
+    await selectObs(obs, 'layout', 'underbar');
     await obs.evaluate(() => window.callbacks.comments(['長い本文'.repeat(90), '短文'].map((comment, i) => ({
       id: 'source', data: { id: 'ticker-' + i, comment }
     }))));
@@ -307,7 +410,7 @@ async function run() {
     assert.equal(await builder.locator('#pos-height').isDisabled(), true);
     await obs.locator('#sample').click();
     await obs.clock.runFor(32);
-    await obs.locator('#layout').selectOption('vertical-stack');
+    await selectObs(obs, 'layout', 'vertical-stack');
     await obs.clock.fastForward(30000);
     assert.equal(await obs.locator('.card').count(), 1);
     await builder.locator('#layout').selectOption('vertical-stack');
@@ -431,7 +534,7 @@ async function run() {
     const hiddenStack = obs.locator('#cards > .stack-overflow-hidden');
     assert.ok(await hiddenStack.count() > 0);
     assert.equal(await obs.locator('#cards > .card').first().isVisible(), true);
-    await obs.locator('#stack-direction').selectOption('down');
+    await selectObs(obs, 'stack-direction', 'down');
     assert.ok(await hiddenStack.count() > 0);
     assert.equal(await obs.locator('#cards > .card').first().isVisible(), true);
     await obs.locator('#pos-height').fill('1015');
@@ -662,8 +765,8 @@ async function run() {
     await fxPage.locator('#screen-stop').click();
     assert.equal(await fxPage.locator('.rain-layer > span').count(), 0);
     assert.equal(await fxPage.locator('.v3-heart-layer').count(), 2);
-    await fxPage.locator('#preset').selectOption('stars');
-    await fxPage.locator('#decoration-target').selectOption('all');
+    await selectObs(fxPage, 'preset', 'stars');
+    await selectObs(fxPage, 'decoration-target', 'all');
     await fxPage.locator('#sample').click();
     assert.equal(await fxPage.locator('#cards .card').first().locator('.v3-star').count(), 12);
     await load(fxPage, JSON.stringify({ ...JSON.parse(settings), glow: true }));
@@ -676,7 +779,7 @@ async function run() {
       ['heart', '.v3-heart-layer', '.v3-heart-particle', '♥'],
       ['stars', '.v3-stars-layer', '.v3-star', '★']
     ]) {
-      await fxPage.locator('#preset').selectOption(kind);
+      await selectObs(fxPage, 'preset', kind);
       const layer = fxPage.locator('#cards .card').first().locator(ornament);
       assert.equal(await layer.isVisible(), true);
       assert.equal(await layer.locator(particle).first().isVisible(), true);
@@ -713,17 +816,17 @@ async function run() {
       const style = getComputedStyle(el);
       return [style.borderTopWidth, style.borderLeftWidth, style.borderRightColor];
     }), ['6px', '6px', 'rgba(255, 0, 68, 0.3)']);
-    await fxPage.locator('#layout').selectOption('underbar');
+    await selectObs(fxPage, 'layout', 'underbar');
     assert.equal(await backdrop.isVisible(), false);
     assert.equal(await fxPage.locator('#area-style-hint').isVisible(), true);
     const areaOpacity = fxPage.locator('#area-style-opacity');
     await areaOpacity.fill('62');
     await areaOpacity.blur();
-    await fxPage.locator('#layout').selectOption('popup');
+    await selectObs(fxPage, 'layout', 'popup');
     assert.equal(await backdrop.isVisible(), false);
     assert.equal(await areaOpacity.isEnabled(), true);
     assert.equal(await areaOpacity.inputValue(), '62');
-    await fxPage.locator('#popup-position').selectOption('anchor');
+    await selectObs(fxPage, 'popup-position', 'anchor');
     assert.equal(await backdrop.isVisible(), true);
     assert.equal(await fxPage.locator('#area-style-hint').isVisible(), false);
     assert.equal(await backdrop.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(34, 68, 102, 0.62)');
@@ -763,7 +866,7 @@ async function run() {
       /^radial-gradient\(.*rgba\(34, 68, 102, 0\.45\), rgba\(10, 43, 110, 0\.45\)\)$/);
     assert.match(await backdrop.evaluate(el => getComputedStyle(el, '::after').boxShadow), /rgb\(8, 171, 207\).*14px/);
     await fxPage.locator('#card-style-options').getByText('グラデーションと発光', { exact: true }).click();
-    await fxPage.locator('#card-style-textGlowSource').selectOption('custom');
+    await selectObs(fxPage, 'card-style-textGlowSource', 'custom');
     await fxPage.locator('#card-style-textGlowColor').fill('#ffcc00');
     await fxPage.locator('#card-style-textGlowColor').blur();
     assert.match(await neonCard.locator('.message').evaluate(el => getComputedStyle(el).textShadow), /rgb\(255, 204, 0\).*7px/);
@@ -864,8 +967,8 @@ async function run() {
     assert.equal(await cardArea.locator('.card').count(), 2);
     const newestCard = await cardArea.locator('.card').first().boundingBox();
     assert.equal(newestCard.y + newestCard.height, 850);
-    await fxPage.locator('#layout').selectOption('popup');
-    await fxPage.locator('#popup-position').selectOption('anchor');
+    await selectObs(fxPage, 'layout', 'popup');
+    await selectObs(fxPage, 'popup-position', 'anchor');
     assert.deepEqual(await cardArea.boundingBox(), { x: 1348, y: 162, width: 424, height: 688 });
     await fxPage.locator('#area-style-paddingX').fill('20');
     await fxPage.locator('#area-style-paddingX').blur();
@@ -974,17 +1077,17 @@ async function run() {
     assert.equal(await flash.evaluate(el => getComputedStyle(el).opacity), '0.62');
     assert.equal(await flash.locator('.v3-flash-glow').evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(221, 51, 170)');
     assert.equal(await flash.locator('.v3-flash-trace-core').evaluate(el => getComputedStyle(el).animationDuration), '2.5s');
-    await fxPage.locator('#flash-colorMode').selectOption('comment');
+    await selectObs(fxPage, 'flash-colorMode', 'comment');
     assert.equal(await flash.locator('.v3-flash-glow').evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(130, 218, 202)');
     for (const [mode, element] of [
       ['shimmer', '.v3-flash-band'], ['halo', '.v3-flash-aurora-ribbon'], ['aurora', '.v3-flash-aurora-background'],
       ['sweep', '.v3-flash-sweep'], ['glint', '.v3-flash-glints'], ['glow', '.v3-flash-glow']
     ]) {
-      await fxPage.locator('#flash-mode').selectOption(mode);
+      await selectObs(fxPage, 'flash-mode', mode);
       assert.equal(await flash.locator(element).isVisible(), true);
       if (mode === 'aurora') assert.equal(await flash.evaluate(el => getComputedStyle(el).zIndex), '-1');
     }
-    await fxPage.locator('#preset').selectOption('heart');
+    await selectObs(fxPage, 'preset', 'heart');
     assert.equal(await fxPage.locator('#flash-options').isVisible(), false);
     assert.equal(await JSON.parse(await dump(fxPage)).flash.mode, 'glow');
     await load(builder, settings);
@@ -1017,9 +1120,9 @@ async function run() {
     }));
     assert.ok(cardEmojiStyle.x < 0 && cardEmojiStyle.y > 0);
     assert.deepEqual([cardEmojiStyle.opacity, cardEmojiStyle.size, cardEmojiStyle.z], ['0.65', '28px', '-1']);
-    await fxPage.locator('#layout').selectOption('underbar');
+    await selectObs(fxPage, 'layout', 'underbar');
     assert.equal(await cardEmojis.first().evaluate(el => el.style.left), cardEmojiStyle.origin);
-    await fxPage.locator('#card-emoji-motion').selectOption('float');
+    await selectObs(fxPage, 'card-emoji-motion', 'float');
     assert.ok(await cardEmojis.first().evaluate(el => parseFloat(el.style.getPropertyValue('--card-emoji-dy')) < 0));
     await fxPage.evaluate(() => window.callbacks.clear());
     assert.equal(await cardEmojis.count(), 0);
@@ -1128,7 +1231,7 @@ async function run() {
       return [iterations === Infinity, Math.abs(duration - 10 * distance - 1500) < .01,
         translateAt(400), translateAt(duration - 300) === -distance, translateAt(duration + 400)];
     }), [true, true, 0, true, 0]);
-    await fxPage.locator('#message-mode').selectOption('wrap');
+    await selectObs(fxPage, 'message-mode', 'wrap');
     assert.equal(await fxPage.locator('.message-scroll-track').count(), 0);
 
     const publicCatalog = 'https://umetana.github.io/vct-v4-catalog/';
@@ -1261,14 +1364,14 @@ async function run() {
     await catalogObs.locator('#launcher').click();
     assert.equal(await catalogObs.locator('#edit-area').isChecked(), false);
 
-    await catalogObs.locator('#layout').selectOption('popup');
-    await catalogObs.locator('#popup-position').selectOption('anchor');
+    await selectObs(catalogObs, 'layout', 'popup');
+    await selectObs(catalogObs, 'popup-position', 'anchor');
     await catalogObs.locator('#edit-popup').check();
     const originRect = await obsOrigin.boundingBox();
     const popupRect = await catalogObs.locator('#cards').boundingBox();
     await dragObs(originRect.x + originRect.width / 2, originRect.y + originRect.height / 2, popupRect.width / 10, 0);
     assert.equal(await catalogObs.locator('#popup-x').inputValue(), '60');
-    await catalogObs.locator('#layout').selectOption('underbar');
+    await selectObs(catalogObs, 'layout', 'underbar');
     assert.equal(await obsOrigin.isVisible(), false);
     await catalogObs.locator('#edit-underbar').check();
     const laneRect = await obsGuide.locator('div').first().boundingBox();
