@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.0.0-dev.14';
+  const templateVersion = '4.0.0-dev.18';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -52,8 +52,10 @@
     { key: 'imageSlice', label: '元画像の切取幅（px）', initial: 48, min: 1, max: 512, step: 1 },
     { key: 'imageEdge', label: '表示する縁の幅（px）', initial: 24, min: 1, max: 160, step: 1 }
   ];
+  const maxCardImages = 8;
   const cardImageFields = [
     { key: 'image', label: 'カード背景画像', initial: '', asset: true },
+    { key: 'images', label: 'ランダム背景の候補（1行1枚・最大8枚）', initial: [], assetList: true },
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示'
     } },
@@ -92,6 +94,8 @@
   function validCardStyleValue(field, value) {
     if (field.options) return typeof value === 'string' && Object.hasOwn(field.options, value);
     if (field.asset) return typeof value === 'string' && (value === '' || Boolean(styleAssetUrl(value)));
+    if (field.assetList) return Array.isArray(value) && value.length <= maxCardImages &&
+      value.every(path => typeof path === 'string' && Boolean(styleAssetUrl(path))) && new Set(value).size === value.length;
     if (field.text) return typeof value === 'string' && value.length <= 16 && !/[\r\n]/.test(value) &&
       (!field.required || value.trim().length > 0);
     if (field.max === undefined) return isHexColor(value);
@@ -130,6 +134,7 @@
   function appearanceFields(group, fields) {
     return fields.map(field => {
       const id = group.id + '-' + field.key;
+      if (field.assetList) return `<label class="card-asset-list">${field.label}<textarea id="${id}" rows="3" spellcheck="false" placeholder="https://… または assets/…"></textarea></label>`;
       const control = field.options
         ? `<select id="${id}">${Object.entries(field.options).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select>`
         : `<input id="${id}" ${field.asset ? 'type="text" maxlength="512" placeholder="https://… または assets/…" spellcheck="false"'
@@ -217,7 +222,10 @@
     { key: 'direction', initial: 'down', label: '積み方向', options: { down: '下積み', up: '上積み' } },
     { key: 'limit', initial: 5, label: '最大表示件数', min: 1, max: 50 },
     { key: 'gap', initial: 8, label: 'カード間隔（px）', min: 0, max: 100 },
-    { key: 'seconds', initial: 0, label: '自動非表示（秒・0で無効）', min: 0, max: 600 }
+    { key: 'seconds', initial: 0, label: '自動非表示（秒・0で無効）', min: 0, max: 600 },
+    { key: 'topInset', initial: '', label: '上から除く（%）', min: 0, max: 95, optional: true },
+    { key: 'bottomInset', initial: '', label: '下から除く（%）', min: 0, max: 95, optional: true },
+    { key: 'fit', initial: false, label: '収まらない古いカードを隠す', checkbox: true }
   ];
   const popupFields = [
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
@@ -227,6 +235,7 @@
     { key: 'spreadY', initial: 6, label: '上下のばらつき（±%）', min: 0, max: 100, anchorOnly: true },
     { key: 'width', initial: 420, label: 'カード幅（px）', min: 160, max: 1200 },
     { key: 'scale', initial: 100, label: 'カード倍率（%）', min: 25, max: 200 },
+    { key: 'tilt', initial: 0, label: '傾きのばらつき（±°）', min: 0, max: 15 },
     { key: 'seconds', initial: 6, label: '保持時間（秒）', min: 1, max: 30 },
     { key: 'limit', initial: 12, label: '最大表示件数', min: 1, max: 50 }
   ];
@@ -251,8 +260,16 @@
     return Object.fromEntries(fields.map(field => [field.key, config[group]?.[field.key] ?? field.initial]));
   }
   function validLayoutValue(field, value) {
+    if (field.checkbox) return typeof value === 'boolean';
     return field.options ? typeof value === 'string' && Object.hasOwn(field.options, value)
       : Number.isInteger(value) && value >= field.min && value <= field.max;
+  }
+  function validStackInsets(stack) {
+    return (stack.topInset ?? 0) + (stack.bottomInset ?? 0) <= 95;
+  }
+  function hasStackInsets() {
+    return config.layout === 'vertical-stack' &&
+      (config.stack?.topInset !== undefined || config.stack?.bottomInset !== undefined);
   }
   const rainDefaults = { enabled: false, emoji: '♥️', count: 12 };
   const rainMotionFields = [
@@ -318,6 +335,7 @@
   const screen = effects.createScreenPlayer(rainLayer);
   window.addEventListener('pagehide', screen.stop);
   const display = window.VCT_DISPLAY;
+  const stackFit = display.createStackFit(cards);
   const messageScroller = display.createMessageScroller(cards);
   const observeMessage = card => messageScroller.observe(card, config.messageDisplay?.speed ?? messageSpeed.initial, config.messageDisplay?.loop);
   let serial = 0;
@@ -325,8 +343,13 @@
     const index = items.findIndex(item => item.displayOrder === id);
     if (index < 0) return;
     items.splice(index, 1);
-    messageScroller.remove(cards.children[index]);
-    cards.children[index]?.remove();
+    const card = cards.children[index];
+    messageScroller.remove(card);
+    card?.remove();
+    if (config.layout === 'vertical-stack' && config.stack?.fit) {
+      stackFit.remove(card);
+      stackFit.update();
+    }
   }
   const lifetime = display.createLifetime(removeItem);
   const ticker = window.VCT_UNDERBAR.create(removeItem, {
@@ -342,7 +365,7 @@
     const stack = layoutValues('stack', stackFields);
     return { DISPLAY_MODE: config.layout, MAX_ITEMS: stack.limit, AUTO_HIDE_MS: stack.seconds * 1000,
       POPUP_PLACEMENT: p.position, POPUP_X: p.x, POPUP_Y: p.y, POPUP_SPREAD_X: p.spreadX, POPUP_SPREAD_Y: p.spreadY,
-      POPUP_WIDTH: p.width, POPUP_SCALE: p.scale, POPUP_DURATION: p.seconds, POPUP_MAX_ITEMS: p.limit };
+      POPUP_WIDTH: p.width, POPUP_SCALE: p.scale, POPUP_TILT: p.tilt, POPUP_DURATION: p.seconds, POPUP_MAX_ITEMS: p.limit };
   }
 
   function parseConfig(source) {
@@ -369,6 +392,7 @@
             ? ['ellipsis', 'wrap'].includes(entry) : fields.some(field => field.key === name && validLayoutValue(field, entry)))) {
         throw Error(label + 'の設定を確認してください。');
       }
+      if (key === 'stack' && !validStackInsets(options)) throw Error('上下から除く割合の合計は95%以下にしてください。');
     }
     if ('giftColor' in value) {
       const gift = value.giftColor;
@@ -495,6 +519,13 @@
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
+    const pool = config.cardStyle?.images;
+    if (pool?.length) {
+      // コメントの初回描画で選び、再描画を挟んでも保持する。
+      item.cardBackgroundImage ??= pool[Math.floor(Math.random() * pool.length)];
+      const source = styleAssetUrl(item.cardBackgroundImage);
+      if (source) card.style.setProperty('--card-art-source', `url(${JSON.stringify(source)})`);
+    }
     const messageMode = placed ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
     if (messageMode !== 'wrap') card.classList.add('compact-card');
     const gift = config.giftColor;
@@ -516,6 +547,7 @@
       Object.assign(card.style, { left: style.left, top: style.top, zIndex: style.zIndex });
       card.style.setProperty('--popup-width', style.width);
       card.style.setProperty('--popup-scale', style['--popup-scale']);
+      card.style.setProperty('--popup-angle', style['--popup-angle']);
     }
     const name = item.user?.displayName || '匿名';
     const label = eventLabel(item);
@@ -588,6 +620,7 @@
     return wrapper;
   }
   function render() {
+    stackFit.reset();
     messageScroller.clear();
     syncExportedJson();
     const fontSize = config.fontSize + 'px';
@@ -621,12 +654,18 @@
     const areaStyle = full ? null : config.areaStyle;
     const padX = Math.min(areaStyle?.paddingX || 0, Math.floor((width - 32) / 2));
     const padY = Math.min(areaStyle?.paddingY || 0, Math.floor((height - 32) / 2));
+    const useStackInsets = hasStackInsets();
+    const top = config.stack?.topInset ?? 0;
+    const bottom = config.stack?.bottomInset ?? 0;
+    const pixelsPerPercent = Math.min(height / 100, (height - 32) / Math.max(1, top + bottom));
+    const insetTop = useStackInsets ? top * pixelsPerPercent : padY;
+    const insetBottom = useStackInsets ? bottom * pixelsPerPercent : padY;
     const scale = p?.scale ?? 1;
     Object.assign(cards.style, position, {
       left: padX ? (p ? (p.x + padX * scale) + 'px' : `calc(3% + ${padX}px)`) : position.left,
-      top: padY ? (p ? (p.y + padY * scale) + 'px' : `calc(3% + ${padY}px)`) : position.top,
+      top: insetTop ? (p ? (p.y + insetTop * scale) + 'px' : `calc(3% + ${insetTop}px)`) : position.top,
       width: padX ? (width - 2 * padX) + 'px' : position.width,
-      height: padY ? (height - 2 * padY) + 'px' : position.height
+      height: useStackInsets || padY ? (height - insetTop - insetBottom) + 'px' : position.height
     });
     applyAreaStyle();
     if (underbar) {
@@ -657,6 +696,7 @@
     items.splice(display.capacity(settings));
     cards.replaceChildren(...items.map(item => renderCard(item)));
     Array.from(cards.children).forEach(observeMessage);
+    if (config.layout === 'vertical-stack' && stack.fit) stackFit.start();
     lifetime.sync(items, settings);
   }
   function receive(item, { canTrigger = true } = {}) {
@@ -671,9 +711,12 @@
     else {
       items.splice(limit);
       if (cards.children.length > limit) {
-        messageScroller.remove(cards.lastElementChild);
-        cards.lastElementChild.remove();
+        const discarded = cards.lastElementChild;
+        messageScroller.remove(discarded);
+        discarded.remove();
+        if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.remove(discarded);
       }
+      if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.add(card);
       lifetime.sync(items, settings);
     }
     if (canTrigger && item.event?.isSupport) {
@@ -686,6 +729,7 @@
       const { user, message, event, membership, style } = item;
       board.add({
         displayOrder: entry.displayOrder,
+        cardBackgroundImage: entry.cardBackgroundImage,
         user: { displayName: user?.displayName, profileImage: user?.profileImage, roles: user?.roles,
           badges: user?.badges?.filter(badge => badge && typeof badge === 'object').map(({ label, url }) => ({ label, url })) },
         message: { text: message?.text, parts: message?.parts },
@@ -762,10 +806,13 @@
     ${layoutOptions.map(group => `<fieldset id="${group.key}-options" hidden><legend>${group.label}</legend><div class="positions">
       ${group.fields.map(field => {
         const id = group.key + '-' + field.key;
+        if (field.checkbox) return `<label class="stack-fit-input"><input id="${id}" type="checkbox"> ${field.label}</label>`;
         return `<label>${field.label}${field.options
           ? `<select id="${id}">${Object.entries(field.options).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select>`
-          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}">`}</label>`;
-      }).join('')}</div>${group.key !== 'stack' ? `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>` : ''}</fieldset>`).join('')}
+          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
+      }).join('')}</div>${group.key === 'stack'
+        ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
+        : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>`}</fieldset>`).join('')}
     <fieldset id="placement"><legend>コメント欄の配置</legend><div class="positions">${placementFields.map(f =>
       `<label>${f.label}<input id="pos-${f.key}" type="number" min="${f.min}" max="${f.max}" step="${f.key === 'scale' ? 'any' : 1}"></label>`
     ).join('')}</div><label><input id="edit-area" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label></fieldset>
@@ -926,7 +973,7 @@
     stage.classList.toggle('card-gradient-radial', style.gradient === 'radial');
     stage.classList.toggle('card-frame-glow', !!style.frameGlow);
     stage.classList.toggle('card-frame-pulse', !!style.frameGlow && style.frameGlowMotion === 'pulse');
-    stage.classList.toggle('has-card-image', Boolean(source));
+    stage.classList.toggle('has-card-image', Boolean(source || style.images?.length));
     const properties = {
       '--card-background': background && rgbChannels(background),
       '--card-opacity': opacity === undefined ? undefined : opacity + '%',
@@ -995,17 +1042,23 @@
   }
   function refreshAppearanceInputs() {
     for (const group of appearanceGroups) {
-      for (const field of group.fields) appearanceInput(group, field).value = config[group.key]?.[field.key] ?? field.initial;
+      for (const field of group.fields) updateAppearanceInput(group, field);
     }
     updateAreaImageInputs();
+  }
+  function updateAppearanceInput(group, field) {
+    const value = config[group.key]?.[field.key] ?? field.initial;
+    appearanceInput(group, field).value = field.assetList ? value.join('\n') : value;
   }
   for (const group of appearanceGroups) {
     for (const field of group.fields) {
       const input = appearanceInput(group, field);
       const commit = () => {
-        const value = field.max === undefined ? input.value.trim() : input.valueAsNumber;
+        const value = field.assetList ? input.value.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
+          : field.max === undefined ? input.value.trim() : input.valueAsNumber;
         if (validCardStyleValue(field, value)) {
           config[group.key] = { ...config[group.key], [field.key]: value };
+          if (field.assetList && !value.length) delete config[group.key][field.key];
           if (group.key === 'areaStyle' && (field.key === 'paddingX' || field.key === 'paddingY')) {
             render();
             updatePlacementControls();
@@ -1016,7 +1069,7 @@
             syncExportedJson();
           }
         } else status(field.label + 'の入力を確認してください。');
-        input.value = config[group.key]?.[field.key] ?? field.initial;
+        updateAppearanceInput(group, field);
       };
       input.addEventListener(input.type === 'color' ? 'input' : 'change', commit);
     }
@@ -1091,6 +1144,7 @@
     const toggle = get('#edit-area');
     if (get('#placement').disabled) toggle.checked = false;
     frame.hidden = !toggle.checked;
+    cards.classList.toggle('stack-content-outline', toggle.checked && hasStackInsets());
     Object.assign(frame.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px',
       height: p.height + 'px', transform: 'scale(' + p.scale + ')' });
     frame.style.setProperty('--area-scale', p.scale);
@@ -1143,7 +1197,9 @@
       get('#' + group.key + '-options').hidden = config.layout !== group.layout;
       for (const field of group.fields) {
         const input = get('#' + group.key + '-' + field.key);
-        input.value = config[group.key]?.[field.key] ?? field.initial;
+        const value = config[group.key]?.[field.key] ?? field.initial;
+        if (field.checkbox) input.checked = value;
+        else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
       }
     }
@@ -1295,9 +1351,12 @@
     for (const field of group.fields) {
       const input = get('#' + group.key + '-' + field.key);
       input.onchange = () => {
-        const value = field.options ? input.value : input.valueAsNumber;
-        if (validLayoutValue(field, value)) config[group.key] = { ...config[group.key], [field.key]: value };
-        else status(field.label + 'の設定範囲を確認してください。');
+        const value = field.checkbox ? input.checked : field.options ? input.value : input.valueAsNumber;
+        const next = { ...config[group.key], [field.key]: value };
+        if (field.optional && input.value === '' && !input.validity.badInput) delete next[field.key];
+        if (Object.hasOwn(next, field.key) && !validLayoutValue(field, value)) status(field.label + 'の設定範囲を確認してください。');
+        else if (group.key === 'stack' && !validStackInsets(next)) status('上下から除く割合の合計は95%以下にしてください。');
+        else config[group.key] = next;
         refresh();
       };
     }
@@ -1403,10 +1462,16 @@
       <button id="load-catalog" type="button">公開カタログを読み込む</button>
       <p id="catalog-status" role="status" hidden></p>
       <div id="online-preset-list"></div>
+      <section class="event-presets" aria-labelledby="event-presets-title" hidden>
+        <h3 id="event-presets-title">イベント向け</h3>
+        <div id="event-preset-list"></div>
+      </section>
     </section>
     <p class="preset-filter-empty" role="status" hidden>この表示方式のプリセットはありません。</p>`;
     document.body.append(picker);
     const onlineList = picker.querySelector('#online-preset-list');
+    const eventList = picker.querySelector('#event-preset-list');
+    const eventSection = eventList.parentElement;
     const loadCatalog = picker.querySelector('#load-catalog');
     const catalogStatus = picker.querySelector('#catalog-status');
     const filters = picker.querySelectorAll('[data-layout-filter]');
@@ -1424,6 +1489,7 @@
       for (const button of buttons) {
         button.classList.toggle('preset-filtered', selectedLayout !== 'all' && button.dataset.layout !== selectedLayout);
       }
+      eventSection.hidden = !eventList.querySelector('[data-preset-id]:not(.preset-filtered)');
       emptyFilter.hidden = loadCatalog.disabled || selectedLayout === 'all' ||
         buttons.some(button => !button.classList.contains('preset-filtered'));
     }
@@ -1452,7 +1518,7 @@
       picker.close();
       status(`「${name}」を適用しました。次回も使う場合は設定を保存してください。`);
     }
-    function presetButton({ id, name, description, layout, aiAssets, thumbnail }) {
+    function presetButton({ id, name, description, layout, aiAssets, thumbnail, event }) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.presetId = id;
@@ -1469,6 +1535,12 @@
       }
       button.querySelector('strong').textContent = name;
       button.lastElementChild.textContent = description;
+      if (typeof event === 'string' && event.trim()) {
+        const label = document.createElement('span');
+        label.className = 'preset-event-label';
+        label.textContent = event;
+        button.insertBefore(label, button.lastElementChild);
+      }
       if (aiAssets === true) {
         const badge = document.createElement('span');
         badge.className = 'preset-ai-badge';
@@ -1498,6 +1570,7 @@
       presetRequest?.abort();
       presetRequest = undefined;
       onlineList.replaceChildren();
+      eventList.replaceChildren();
       for (const button of bundledButtons.values()) button.hidden = false;
       const request = new AbortController();
       listRequest = request;
@@ -1512,6 +1585,7 @@
         if (request !== listRequest) return;
         if (catalog?.catalogVersion !== 1 || !Array.isArray(catalog.presets)) throw Error();
         const buttons = [];
+        const eventButtons = [];
         const seen = new Set();
         for (const entry of catalog.presets) {
           if (!entry || typeof entry.id !== 'string' || !/^[a-z0-9-]+$/.test(entry.id) || seen.has(entry.id) || typeof entry.name !== 'string' ||
@@ -1558,10 +1632,12 @@
               clearTimeout(timer);
             }
           };
-          buttons.push(button);
+          (typeof entry.event === 'string' && entry.event.trim() ? eventButtons : buttons).push(button);
         }
         onlineList.replaceChildren(...buttons);
-        showCatalogStatus(buttons.length ? `公開カタログから${buttons.length}件を読み込みました。` : '表示できる公開プリセットがありません。');
+        eventList.replaceChildren(...eventButtons);
+        const count = buttons.length + eventButtons.length;
+        showCatalogStatus(count ? `公開カタログから${count}件を読み込みました。` : '表示できる公開プリセットがありません。');
       } catch {
         if (picker.open && request === listRequest) showCatalogStatus(builder
           ? '公開カタログを読み込めませんでした。同梱プリセットは引き続き使えます。'

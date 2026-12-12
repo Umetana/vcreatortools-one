@@ -406,6 +406,38 @@ async function run() {
     assert.equal(latest.top - olderStack.bottom, 16);
     await obs.clock.runFor(2000);
     assert.equal(await cards.count(), 0);
+    const insetConfig = {
+      ...layoutConfig,
+      areaStyle: { ...layoutConfig.areaStyle, opacity: 75 },
+      stack: { direction: 'up', limit: 5, gap: 8, topInset: 20, bottomInset: 10 }
+    };
+    await load(builder, JSON.stringify(insetConfig));
+    await builder.locator('#edit-area').check();
+    assert.ok(await builder.locator('#cards.stack-content-outline').count());
+    await builder.locator('#edit-area').uncheck();
+    await builder.locator('#stack-topInset').fill('90');
+    await builder.locator('#stack-topInset').blur();
+    assert.match(await builder.locator('output').innerText(), /95%/);
+    assert.equal(await builder.locator('#stack-topInset').inputValue(), '20');
+    await load(obs, await dump(builder));
+    assert.equal((await obs.locator('#cards').boundingBox()).y, 160);
+    assert.equal((await obs.locator('#cards').boundingBox()).height, 280);
+    assert.equal((await obs.locator('.comment-area-backdrop').boundingBox()).height, 400);
+    await obs.evaluate(() => {
+      for (let i = 0; i < 5; i++) document.querySelector('#sample').click();
+    });
+    assert.equal(await obs.locator('#cards > .stack-overflow-hidden').count(), 0);
+    await obs.locator('#stack-fit').check();
+    const hiddenStack = obs.locator('#cards > .stack-overflow-hidden');
+    assert.ok(await hiddenStack.count() > 0);
+    assert.equal(await obs.locator('#cards > .card').first().isVisible(), true);
+    await obs.locator('#stack-direction').selectOption('down');
+    assert.ok(await hiddenStack.count() > 0);
+    assert.equal(await obs.locator('#cards > .card').first().isVisible(), true);
+    await obs.locator('#pos-height').fill('1015');
+    await obs.locator('#pos-height').blur();
+    assert.equal(await hiddenStack.count(), 0);
+    await obs.evaluate(() => window.callbacks.clear());
     await load(obs, JSON.stringify({ ...JSON.parse(stackJson), layout: 'popup',
       popup: { position: 'anchor', x: 25, y: 75, spreadX: 0, spreadY: 0, width: 300, scale: 150, seconds: 6 } }));
     await obs.evaluate(() => document.querySelector('#sample').click());
@@ -413,6 +445,27 @@ async function run() {
     assert.equal(popup.width, 450);
     assert.ok(Math.abs(popup.x + popup.width / 2 - 230) < 0.1);
     assert.ok(Math.abs(popup.y + popup.height / 2 - 380) < 0.1);
+    const popupAngles = () => obs.locator('#cards .card').evaluateAll(els =>
+      els.map(el => el.style.getPropertyValue('--popup-angle')));
+    assert.deepEqual(await popupAngles(), ['0deg']);
+    await obs.locator('#popup-tilt').fill('8');
+    await obs.locator('#popup-tilt').blur();
+    assert.deepEqual(await popupAngles(), ['0deg']);
+    await obs.evaluate(() => {
+      const random = Math.random;
+      try {
+        Math.random = () => .25;
+        document.querySelector('#sample').click();
+      } finally {
+        Math.random = random;
+      }
+    });
+    assert.deepEqual(await popupAngles(), ['-4deg', '0deg']);
+    await obs.locator('#popup-tilt').fill('0');
+    await obs.locator('#popup-tilt').blur();
+    await obs.evaluate(() => document.querySelector('#sample').click());
+    assert.deepEqual(await popupAngles(), ['0deg', '-4deg', '0deg']);
+    assert.equal(JSON.parse(await dump(obs)).popup.tilt, 0);
     await load(obs, JSON.stringify({ ...JSON.parse(stackJson), layout: 'underbar',
       underbar: { direction: 'ltr', lanes: 2, laneMode: 'sequence', speed: 300, width: 350, bottom: 44, laneGap: 24, queue: 2 } }));
     await obs.evaluate(() => {
@@ -1091,7 +1144,8 @@ async function run() {
           { id: 'neon', layout: 'vertical-stack', aiAssets: true, thumbnail: 'thumbnails/neon.webp', name: '公開ネオン', description: '公開作例', minVersion: '4.0.0-dev.4', path: 'presets/neon.json' },
           { id: 'neon', name: '重複ネオン', description: '重複した項目', minVersion: '4.0.0-dev.4', path: 'presets/neon.json' },
           { id: 'sakura', name: '新版の桜', description: '新版の作例', minVersion: '5.0.0', path: 'presets/sakura.json' },
-          { id: 'future', name: '新版限定', description: '新版の作例', minVersion: '5.0.0', path: 'presets/future.json' }
+          { id: 'future', name: '新版限定', description: '新版の作例', minVersion: '5.0.0', path: 'presets/future.json' },
+          { id: 'holiday', event: 'クリスマス', layout: 'underbar', name: 'イベント作例', description: 'イベント向けの作例', minVersion: '4.0.0-dev.14', path: 'presets/holiday.json' }
         ]
       } });
       if (presetUnavailable) return route.fulfill({ status: 404 });
@@ -1103,7 +1157,7 @@ async function run() {
     assert.ok(await picker.getByRole('button', { name: /桜の台紙/ }).isEnabled());
     catalogOffline = false;
     await builder.locator('#load-catalog').click();
-    await builder.getByText('公開カタログから2件を読み込みました。').waitFor();
+    await builder.getByText('公開カタログから3件を読み込みました。').waitFor();
     const loadedThumbnail = picker.locator('.preset-thumbnail.is-loaded');
     await loadedThumbnail.waitFor();
     assert.equal(await loadedThumbnail.getAttribute('src'), thumbnailUrl);
@@ -1111,11 +1165,14 @@ async function run() {
     assert.equal(await picker.getByRole('button', { name: /ネオンの台紙|重複ネオン|新版の桜/ }).count(), 0);
     assert.ok(await picker.getByRole('button', { name: /桜の台紙/ }).isEnabled());
     const filters = picker.getByRole('group', { name: '表示方式で絞り込む' });
+    const events = picker.getByRole('region', { name: 'イベント向け' });
+    assert.ok(await events.getByRole('button', { name: /イベント作例 クリスマス/ }).isEnabled());
     await filters.getByRole('button', { name: 'Underbar' }).click();
     assert.equal(await picker.getByRole('button', { name: /公開ネオン/ }).count(), 0);
     assert.equal(await picker.getByRole('button', { name: /Underbar グラス/ }).count(), 1);
     await filters.getByRole('button', { name: 'ポップアップ' }).click();
     assert.ok(await picker.getByText('この表示方式のプリセットはありません。').isVisible());
+    assert.equal(await events.count(), 0);
     await filters.getByRole('button', { name: '縦積み' }).click();
     assert.equal(await filters.getByRole('button', { name: '縦積み' }).getAttribute('aria-pressed'), 'true');
     assert.equal(await picker.getByRole('button', { name: /新版限定/ }).count(), 0);
@@ -1272,6 +1329,40 @@ async function run() {
         return [art.backgroundImage.includes('board-test.svg'), art.backgroundSize, art.backgroundPosition, art.opacity];
       }), [true, '100% 100%', '90% 50%', '0.62']);
     }
+    const pool = [artUrl, cornerUrl, publicCatalog + 'assets/third-test.svg', publicCatalog + 'assets/fourth-test.svg'];
+    const candidateField = builder.locator('#card-style-images');
+    await candidateField.fill(pool.join('\n'));
+    await candidateField.blur();
+    const randomArtJson = await dump(builder);
+    assert.deepEqual(JSON.parse(randomArtJson).cardStyle.images, pool);
+    await load(catalogObs, randomArtJson);
+    await catalogObs.evaluate(() => {
+      window.callbacks.clear();
+      const random = Math.random;
+      try {
+        for (const value of [.1, .3, .6, .9]) {
+          Math.random = () => value;
+          document.querySelector('#sample').click();
+        }
+      } finally {
+        Math.random = random;
+      }
+    });
+    const selectedArt = () => catalogObs.locator('#cards .card').evaluateAll(els =>
+      els.map(el => getComputedStyle(el, '::before').backgroundImage));
+    const selected = await selectedArt();
+    assert.deepEqual(selected, [...pool].reverse().map(url => 'url("' + url + '")'));
+    await size(catalogObs, '31');
+    assert.deepEqual(await selectedArt(), selected);
+    await load(catalogObs, JSON.stringify({
+      ...JSON.parse(randomArtJson), cardStyle: { ...JSON.parse(randomArtJson).cardStyle, images: [cornerUrl] }
+    }));
+    assert.deepEqual(await selectedArt(), selected);
+    await catalogObs.locator('#sample').click();
+    assert.equal((await selectedArt())[0], 'url("' + cornerUrl + '")');
+    await candidateField.fill('');
+    await candidateField.blur();
+    assert.equal(JSON.parse(await dump(builder)).cardStyle.images, undefined);
     await load(catalogObs, neonPresetJson);
     assert.equal(await catalogObs.locator('#stage').evaluate(el => el.classList.contains('has-card-image')), false);
 

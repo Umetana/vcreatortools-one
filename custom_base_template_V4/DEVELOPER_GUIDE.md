@@ -47,6 +47,10 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。
 
+縦積みの `stack.topInset` と `stack.bottomInset` は台紙の高さに対する整数%で、合計95%以下。両方を省略した場合は `areaStyle.paddingY` を使用する。縦積みの `stack.fit` は省略または `false` で従来の見切れ、`true` で収まらない古いカードを非表示にする。これらの項目を含む公開プリセットの最低対応版は `4.0.0-dev.16`。
+
+`popup.tilt` はポップアップ初回描画時の傾きの上限（±0〜15度の整数）。省略時は0。描画時に決めた角度はコメントに保持する。`tilt` を含む公開プリセットの最低対応版は `4.0.0-dev.18`。
+
 表示方式ごとの項目は `layoutOptions` にある。項目定義は入力欄、既定値、JSON検証で共用する。保存した値を既存の表示処理の設定に変換する箇所は `displaySettings` と `render` にある。
 
 任意の `messageDisplay` は共通の `mode`（`wrap`、`ellipsis`、`scroll`）、`speed`（本文の論理px/秒、20〜250、既定55）、`loop`（本文スクロールの繰り返し、既定 `false`）を保持する。共通指定がない場合は、Underbarだけ従来の `underbar.textMode` を参照する。本文スクロールは `display.js` で表示範囲への進入を待って始め、カードの削除や再描画時に計測とアニメーションを解除する。
@@ -60,6 +64,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 台紙は配置の外寸で描き、`areaStyle.paddingX` と `paddingY` を引いた内側にカードを配置する。四隅の飾りは台紙の子要素へ文字列として描画する。基準位置ポップアップの位置計算とマウス編集は内側の範囲を使う。
 
 `areaStyle.image` と角ごとの `topLeftImage`、`topRightImage`、`bottomLeftImage`、`bottomRightImage` はHTTPSまたはテンプレート相対の `assets/` を参照する。台紙は `imageFit`（`stretch`、`cover`、`contain`、`slice`）と不透明度、通常表示の位置・倍率または9スライスの境界寸法を保持する。画像の読み込みに失敗した場合は台紙色と角の文字が残る。
+
+`cardStyle.images` は、ランダム背景に使う最大8件の画像パスの配列。選択結果は各コメントに保持する。候補が空か項目が未指定のときは `cardStyle.image` を使う。`images` を含む公開プリセットの最低対応版は `4.0.0-dev.17`。
 
 任意の `memberCommentColor` は加入済みメンバーの通常投稿の強調を切り替える。未指定ではオフ。台紙とカードの配色を一緒に設計するプリセットではオフにする。メンバーイベントのラベルと本文は `view_comment_V3` の既定表示に沿い、本文のない加入では `event.announcementText` を使う。
 

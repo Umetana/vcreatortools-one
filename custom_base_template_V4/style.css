@@ -68,9 +68,11 @@ body[data-mode="obs"] aside[data-side="left"] { left: 12px; right: auto; }
 #cards:not(.popup):not(.underbar) { gap: var(--stack-gap, 8px); }
 #cards.stack-up { display: flex; flex-direction: column-reverse; height: 94%; }
 #cards.stack-up > .card { flex: none; }
+#cards > .stack-overflow-hidden { visibility: hidden; }
+#cards.stack-content-outline { outline: 2px dashed #ffe39c; outline-offset: -2px; }
 #cards.popup { display: block; height: 94%; }
 #cards.popup.full { inset: 0; width: 100%; height: 100%; max-height: none; }
-#cards.popup .card { position: absolute; width: min(var(--popup-width,420px),100%); transform: translate(-50%,-50%) scale(var(--popup-scale,1)); }
+#cards.popup .card { position: absolute; width: min(var(--popup-width,420px),100%); transform: translate(-50%,-50%) scale(var(--popup-scale,1)) rotate(var(--popup-angle,0deg)); }
 #stage { isolation: isolate; }
 #cards.underbar { display: block; inset: 0; width: 100%; height: 100%; max-height: none; }
 .ticker-item { position: absolute; left: 0; bottom: 28px; visibility: hidden; transform: translateX(calc(-100% - 1px)); transform-origin: left bottom; width: min(var(--ticker-width,600px),100%); }
@@ -248,8 +250,12 @@ aside h2,.preview h2 { margin: 0 0 14px; font-size: 18px; }
 fieldset input[type="number"] { width: 100%; }
 fieldset label + label { margin-top: 6px; }
 .positions label + label { margin: 0; }
+.stack-fit-input { grid-column: 1 / -1; }
+#stack-inset-hint { margin: 8px 0 0; font-size: .85em; }
 .positions label[hidden] { display: none; }
 .card-style-fields input { display: block; width: 100%; }
+.card-asset-list { grid-column: 1 / -1; }
+.card-asset-list textarea { min-height: 3em; resize: vertical; }
 .font-choices { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 6px; }
 .font-choices [aria-pressed="true"] { color: #fff; background: #17615e; border-color: #8ce0d9; }
 .font-fields { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
@@ -290,7 +296,7 @@ body[data-mode="builder"] {
 [data-mode="obs"] #preset-picker { width: min(1200px, calc(100% - 32px)); color: #eef5fb; background: #172330; border-color: #586a77; font-size: 16px; }
 [data-mode="obs"] #preset-picker button { color: #eef5fb; background: #223445; border: 1px solid #647889; border-radius: 5px; font: inherit; }
 [data-mode="obs"] #preset-picker button:disabled { color: #9aafbd; }
-[data-mode="obs"] #online-preset-list button:enabled:hover { background: #30475b; }
+[data-mode="obs"] :is(#online-preset-list, #event-preset-list) button:enabled:hover { background: #30475b; }
 .obs-public-presets { margin: 8px 0; }
 .preset-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .preset-picker-heading h2 { margin: 0; }
@@ -298,11 +304,14 @@ body[data-mode="builder"] {
 .preset-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 #preset-picker .preset-filters button { padding: 6px 12px; }
 #preset-picker .preset-filters [aria-pressed="true"] { color: #fff; background: #17615e; border-color: #8ce0d9; }
-:is(#preset-list, #online-preset-list) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr)); gap: 12px; }
-:is(#preset-list, #online-preset-list) button:not([hidden], .preset-filtered) { display: grid; align-content: start; gap: 8px; padding: 12px; text-align: left; overflow-wrap: anywhere; }
+:is(#preset-list, #online-preset-list, #event-preset-list) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr)); gap: 12px; }
+:is(#preset-list, #online-preset-list, #event-preset-list) button:not([hidden], .preset-filtered) { display: grid; align-content: start; gap: 8px; padding: 12px; text-align: left; overflow-wrap: anywhere; }
 #preset-picker .preset-filtered { display: none; }
+.event-presets { margin-top: 20px; }
+.event-presets h3 { margin: 0 0 10px; }
+.preset-event-label { color: inherit; font-size: .82em; }
 .preset-ai-badge { justify-self: start; padding: 2px 6px; border-radius: 4px; background: #e4edf2; color: #243748; font-size: .78em; }
-:is(#preset-list, #online-preset-list) button:enabled:hover { border-color: #52787d; background: #e5eff0; }
+:is(#preset-list, #online-preset-list, #event-preset-list) button:enabled:hover { border-color: #52787d; background: #e5eff0; }
 .online-presets { margin-top: 20px; padding-top: 16px; border-top: 1px solid #c5d2d6; }
 [data-mode="obs"] .online-presets { margin-top: 0; padding-top: 0; border-top: 0; }
 [data-mode="obs"] #preset-picker :is(#load-catalog, .preset-picker-heading button) { padding: 6px 12px; }

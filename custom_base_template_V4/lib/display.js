@@ -12,8 +12,13 @@
     const random = c.POPUP_PLACEMENT !== 'anchor';
     const x = random ? seed.x * 100 : limit(c.POPUP_X, 50, 0, 100) + (seed.x * 2 - 1) * limit(c.POPUP_SPREAD_X, 8, 0, 100);
     const y = random ? seed.y * 100 : limit(c.POPUP_Y, 50, 0, 100) + (seed.y * 2 - 1) * limit(c.POPUP_SPREAD_Y, 6, 0, 100);
+    if (comment.popupAngle === undefined) {
+      const tilt = limit(c.POPUP_TILT, 0, 0, 15);
+      comment.popupAngle = tilt ? Math.round((Math.random() * 2 - 1) * tilt * 10) / 10 : 0;
+    }
     return { left: x + '%', top: y + '%', width: limit(c.POPUP_WIDTH, 420, 160, 1200) + 'px',
-      '--popup-scale': limit(c.POPUP_SCALE, 100, 25, 200) / 100, zIndex: comment.displayOrder };
+      '--popup-scale': limit(c.POPUP_SCALE, 100, 25, 200) / 100, '--popup-angle': comment.popupAngle + 'deg',
+      zIndex: comment.displayOrder };
   };
   // 表示用の一意キーで管理し、同一コメントID再受信に古いタイマーを当てない。
   const createLifetime = (remove, clock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id), now: () => Date.now() }) => {
@@ -34,6 +39,33 @@
     };
     return { sync, clear };
   };
+  function createStackFit(root) {
+    function update() {
+      const bounds = root.getBoundingClientRect();
+      let spaceLeft = true;
+      const cards = Array.from(root.children);
+      const hidden = cards.map((card, index) => {
+        const box = card.getBoundingClientRect();
+        const fits = box.top >= bounds.top - .1 && box.bottom <= bounds.bottom + .1;
+        spaceLeft &&= fits;
+        return index > 0 && !spaceLeft;
+      });
+      // 高さを変えずに隠す。枠を広げたときは、残っているコメントを再表示できる。
+      cards.forEach((card, index) => card.classList.toggle('stack-overflow-hidden', hidden[index]));
+    }
+    const resize = new ResizeObserver(update);
+    return {
+      start() {
+        resize.observe(root);
+        for (const card of root.children) resize.observe(card);
+        update();
+      },
+      add(card) { resize.observe(card); update(); },
+      remove(card) { if (card) resize.unobserve(card); },
+      reset() { resize.disconnect(); },
+      update
+    };
+  }
   function createMessageScroller(root) {
     const pause = 750;
     const records = new Map();
@@ -99,5 +131,5 @@
     }
     return { observe, remove, clear };
   }
-  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createMessageScroller });
+  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createStackFit, createMessageScroller });
 })();
