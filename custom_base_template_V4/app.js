@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.0.0-dev.23';
+  const templateVersion = '4.0.0-dev.24';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -252,6 +252,7 @@
     { key: 'bottomInset', initial: '', label: '下から除く（%）', min: 0, max: 95, optional: true },
     { key: 'fit', initial: false, label: '収まらない古いカードを隠す', checkbox: true }
   ];
+  const defaultPopupMessageTilt = 3;
   const popupFields = [
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
@@ -261,6 +262,9 @@
     { key: 'width', initial: 420, label: 'カード幅（px）', min: 160, max: 1200 },
     { key: 'scale', initial: 100, label: 'カード倍率（%）', min: 25, max: 200 },
     { key: 'tilt', initial: 0, label: '傾きのばらつき（±°）', min: 0, max: 15 },
+    { key: 'messageMotion', initial: 'none', label: '表示中の本文の動き（試験）',
+      options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } },
+    { key: 'messageTilt', initial: defaultPopupMessageTilt, label: '本文の傾き（±°）', min: 1, max: 8 },
     { key: 'seconds', initial: 6, label: '保持時間（秒）', min: 1, max: 30 },
     { key: 'limit', initial: 12, label: '最大表示件数', min: 1, max: 50 }
   ];
@@ -399,8 +403,13 @@
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
     if (!['vertical-stack', 'popup', 'underbar'].includes(value.layout)) throw Error('未対応の表示方式です。');
-    if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
+    if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
         && !layoutOptions.some(group => group.key === k))) throw Error('未対応の設定項目があります。');
+    if ('messageTyping' in value && typeof value.messageTyping !== 'boolean') throw Error('本文の入力演出の設定を確認してください。');
+    if (typeof value.popup?.messageTiltEnabled === 'boolean') {
+      if (!Object.hasOwn(value.popup, 'messageMotion')) value.popup.messageMotion = value.popup.messageTiltEnabled ? 'sway' : 'none';
+      delete value.popup.messageTiltEnabled;
+    }
     if ('messageDisplay' in value) {
       const options = value.messageDisplay;
       if (!options || typeof options.mode !== 'string' || !Object.hasOwn(messageModes, options.mode) ||
@@ -534,6 +543,53 @@
     }
     return badges;
   }
+  const typingSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const typingSteps = 40;
+  const typingInterval = 35;
+  const messageMotionSteps = 80;
+  const messageMotionStagger = 90;
+
+  function animateMessageParts(content, elapsed, typing, motion) {
+    const reveal = typing && elapsed < typingSteps * typingInterval;
+    if (!typingSegmenter || (!reveal && !motion)) return;
+    const limit = motion ? messageMotionSteps : typingSteps;
+    let step = 0;
+    function decorate(node, move = true) {
+      step += 1;
+      if (motion && move && step <= messageMotionSteps) {
+        const glyph = document.createElement('span');
+        glyph.className = 'popup-message-glyph popup-message-motion popup-message-' + motion;
+        glyph.style.animationDelay = -(elapsed + (step - 1) * messageMotionStagger) + 'ms';
+        glyph.append(node);
+        node = glyph;
+      }
+      const delay = reveal ? Math.min(step, typingSteps) * typingInterval - elapsed : 0;
+      if (delay <= 0) return node;
+      const span = document.createElement('span');
+      span.className = 'message-typing-step';
+      span.style.animationDelay = delay + 'ms';
+      span.append(node);
+      return span;
+    }
+    for (const node of [...content.childNodes]) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.textContent;
+        const replacement = document.createDocumentFragment();
+        let end = 0;
+        for (const { segment, index } of typingSegmenter.segment(text)) {
+          if (step >= limit) break;
+          replacement.append(decorate(segment, /\S/u.test(segment)));
+          end = index + segment.length;
+        }
+        if (end < text.length) replacement.append(decorate(text.slice(end), false));
+        node.replaceWith(replacement);
+      } else {
+        const decorated = decorate(node.cloneNode(true));
+        node.replaceWith(decorated);
+      }
+    }
+  }
+
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
@@ -617,6 +673,18 @@
           if (part.type === 'emoji') content.append(safeImage(part.url, part.alt || '絵文字') || part.alt || '絵文字');
         }
       } else content.textContent = body;
+      if (field.id === 'message' && !placed && Number.isFinite(item.displayStartedAt)) {
+        const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
+        const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
+          Number.isFinite(item.messageTypingStartedAt);
+        const motion = config.layout === 'popup' ? config.popup?.messageMotion : undefined;
+        if (motion === 'shake') {
+          el.classList.add('popup-message-motion', 'popup-message-shake');
+          el.style.animationDelay = -elapsed + 'ms';
+        }
+        if (motion === 'sway') el.style.setProperty('--popup-message-angle', (config.popup.messageTilt ?? defaultPopupMessageTilt) + 'deg');
+        animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
+      }
       card.append(el);
     }
     const decoration = cardDecoration();
@@ -719,6 +787,8 @@
   }
   function receive(item, { canTrigger = true } = {}) {
     const entry = { ...item, displayOrder: ++serial, displayStartedAt: Date.now(), popupSeed: display.createSeed() };
+    if (config.messageTyping && config.layout !== 'underbar' &&
+        (config.messageDisplay?.mode ?? defaultMessageMode()) !== 'scroll') entry.messageTypingStartedAt = entry.displayStartedAt;
     const settings = displaySettings();
     const limit = display.capacity(settings);
     items.unshift(entry);
@@ -851,6 +921,7 @@
     ).join('')}</div><label><input id="edit-area" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label></fieldset>
     <fieldset><legend>表示要素と並び順</legend>
     <label>長文の表示<select id="message-mode"><option value=""></option>${Object.entries(messageModes).map(([mode, label]) => `<option value="${mode}">${label}</option>`).join('')}</select></label>
+    <label><input id="message-typing" type="checkbox">本文を一文字ずつ表示（試験）</label>
     <div id="message-scroll-options" hidden>
       <label>本文スクロールの繰り返し<select id="message-scroll-loop"><option value="stop">末尾で停止</option><option value="loop">ループ</option></select></label>
       <label>本文スクロール速度（px/秒）<input id="message-scroll-speed" type="number" min="${messageSpeed.min}" max="${messageSpeed.max}"></label>
@@ -1267,6 +1338,9 @@
     const mode = get('#message-mode');
     mode.options[0].textContent = '表示方式の既定（' + messageModes[defaultMessageMode()] + '）';
     mode.value = config.messageDisplay?.mode ?? '';
+    const typing = get('#message-typing');
+    typing.checked = config.messageTyping === true;
+    typing.disabled = config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
     get('#message-scroll-options').hidden = mode.value !== 'scroll';
     get('#message-scroll-loop').value = config.messageDisplay?.loop ? 'loop' : 'stop';
     get('#message-scroll-speed').value = config.messageDisplay?.speed ?? messageSpeed.initial;
@@ -1278,6 +1352,7 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
+        if (group.key === 'popup' && field.key === 'messageTilt') input.disabled = popup.messageMotion !== 'sway';
       }
     }
     get('#placement').disabled = config.layout === 'underbar' || (config.layout === 'popup' && popup.position === 'random');
@@ -1508,6 +1583,11 @@
     };
   }
   get('#layout').onchange = e => { config.layout = e.target.value; refresh(); };
+  get('#message-typing').onchange = e => {
+    if (e.target.checked) config.messageTyping = true;
+    else delete config.messageTyping;
+    refresh();
+  };
   get('#message-mode').onchange = e => {
     if (e.target.value) config.messageDisplay = { ...config.messageDisplay, mode: e.target.value };
     else delete config.messageDisplay;
@@ -1862,6 +1942,11 @@
     const sideKey = storageKey + '.panel-side';
     const header = document.createElement('header');
     header.className = 'obs-panel-header';
+    const heading = get('h2');
+    const version = document.createElement('small');
+    version.className = 'obs-panel-version';
+    version.textContent = templateVersion;
+    heading.append(version);
     const sideButton = document.createElement('button');
     sideButton.type = 'button';
     sideButton.textContent = '⇆';
@@ -1890,7 +1975,7 @@
       panel.hidden = true;
       launcher.hidden = false;
     };
-    header.append(get('h2'), sideButton, close);
+    header.append(heading, sideButton, close);
     panel.prepend(header);
     const publicPresets = document.createElement('button');
     publicPresets.type = 'button';
