@@ -116,6 +116,7 @@ body[data-mode="obs"] aside[data-side="left"] { left: 12px; right: auto; }
 .message-typing-step { animation: message-typing-reveal 1ms step-end backwards; }
 @keyframes message-typing-reveal { from { opacity: 0; } to { opacity: 1; } }
 .popup-message-motion { animation-iteration-count: infinite; }
+.ticker-item[data-underbar-state="waiting"] .popup-message-motion { animation-play-state: paused; }
 .popup-message-glyph { display: inline-block; }
 .popup-message-sway { animation-name: popup-message-sway; animation-duration: 4.8s; animation-timing-function: ease-in-out; }
 .popup-message-float { animation-name: popup-message-float; animation-duration: 3.6s; animation-timing-function: ease-in-out; }

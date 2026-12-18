@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.0.0-dev.24';
+  const templateVersion = '4.2.0-dev.1';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -252,7 +252,10 @@
     { key: 'bottomInset', initial: '', label: '下から除く（%）', min: 0, max: 95, optional: true },
     { key: 'fit', initial: false, label: '収まらない古いカードを隠す', checkbox: true }
   ];
-  const defaultPopupMessageTilt = 3;
+  const messageMotionField = { key: 'messageMotion', initial: 'none', label: '表示中の本文の動き（試験）',
+    options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } };
+  const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
+  const messageMotionFields = [messageMotionField, messageTiltField];
   const popupFields = [
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
@@ -262,9 +265,6 @@
     { key: 'width', initial: 420, label: 'カード幅（px）', min: 160, max: 1200 },
     { key: 'scale', initial: 100, label: 'カード倍率（%）', min: 25, max: 200 },
     { key: 'tilt', initial: 0, label: '傾きのばらつき（±°）', min: 0, max: 15 },
-    { key: 'messageMotion', initial: 'none', label: '表示中の本文の動き（試験）',
-      options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } },
-    { key: 'messageTilt', initial: defaultPopupMessageTilt, label: '本文の傾き（±°）', min: 1, max: 8 },
     { key: 'seconds', initial: 6, label: '保持時間（秒）', min: 1, max: 30 },
     { key: 'limit', initial: 12, label: '最大表示件数', min: 1, max: 50 }
   ];
@@ -287,6 +287,10 @@
   ];
   function layoutValues(group, fields) {
     return Object.fromEntries(fields.map(field => [field.key, config[group]?.[field.key] ?? field.initial]));
+  }
+  function messageMotionValue(field) {
+    const legacy = config.layout === 'popup' && config.messageMotion === undefined ? config.popup : undefined;
+    return config[field.key] ?? legacy?.[field.key] ?? field.initial;
   }
   function validLayoutValue(field, value) {
     if (field.checkbox) return typeof value === 'boolean';
@@ -404,7 +408,12 @@
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
     if (!['vertical-stack', 'popup', 'underbar'].includes(value.layout)) throw Error('未対応の表示方式です。');
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
-        && !layoutOptions.some(group => group.key === k))) throw Error('未対応の設定項目があります。');
+        && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
+      throw Error('未対応の設定項目があります。');
+    }
+    for (const field of messageMotionFields) {
+      if (Object.hasOwn(value, field.key) && !validLayoutValue(field, value[field.key])) throw Error(field.label + 'の設定を確認してください。');
+    }
     if ('messageTyping' in value && typeof value.messageTyping !== 'boolean') throw Error('本文の入力演出の設定を確認してください。');
     if (typeof value.popup?.messageTiltEnabled === 'boolean') {
       if (!Object.hasOwn(value.popup, 'messageMotion')) value.popup.messageMotion = value.popup.messageTiltEnabled ? 'sway' : 'none';
@@ -421,9 +430,10 @@
     for (const { key, label, fields } of layoutOptions) {
       if (!(key in value)) continue;
       const options = value[key];
+      const allowedFields = key === 'popup' ? [...fields, ...messageMotionFields] : fields;
       if (!options || typeof options !== 'object' || Array.isArray(options) ||
           !Object.entries(options).every(([name, entry]) => key === 'underbar' && name === 'textMode'
-            ? ['ellipsis', 'wrap'].includes(entry) : fields.some(field => field.key === name && validLayoutValue(field, entry)))) {
+            ? ['ellipsis', 'wrap'].includes(entry) : allowedFields.some(field => field.key === name && validLayoutValue(field, entry)))) {
         throw Error(label + 'の設定を確認してください。');
       }
       if (key === 'stack' && !validStackInsets(options)) throw Error('上下から除く割合の合計は95%以下にしてください。');
@@ -677,12 +687,12 @@
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
         const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
           Number.isFinite(item.messageTypingStartedAt);
-        const motion = config.layout === 'popup' ? config.popup?.messageMotion : undefined;
+        const motion = messageMotionValue(messageMotionField);
         if (motion === 'shake') {
           el.classList.add('popup-message-motion', 'popup-message-shake');
           el.style.animationDelay = -elapsed + 'ms';
         }
-        if (motion === 'sway') el.style.setProperty('--popup-message-angle', (config.popup.messageTilt ?? defaultPopupMessageTilt) + 'deg');
+        if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
         animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
       }
       card.append(el);
@@ -922,6 +932,9 @@
     <fieldset><legend>表示要素と並び順</legend>
     <label>長文の表示<select id="message-mode"><option value=""></option>${Object.entries(messageModes).map(([mode, label]) => `<option value="${mode}">${label}</option>`).join('')}</select></label>
     <label><input id="message-typing" type="checkbox">本文を一文字ずつ表示（試験）</label>
+    <label>${messageMotionField.label}<select id="message-motion">${Object.entries(messageMotionField.options).map(([value, label]) =>
+      `<option value="${value}">${label}</option>`).join('')}</select></label>
+    <label>${messageTiltField.label}<input id="message-tilt" type="number" min="${messageTiltField.min}" max="${messageTiltField.max}"></label>
     <div id="message-scroll-options" hidden>
       <label>本文スクロールの繰り返し<select id="message-scroll-loop"><option value="stop">末尾で停止</option><option value="loop">ループ</option></select></label>
       <label>本文スクロール速度（px/秒）<input id="message-scroll-speed" type="number" min="${messageSpeed.min}" max="${messageSpeed.max}"></label>
@@ -1341,6 +1354,10 @@
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
     typing.disabled = config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
+    const motion = messageMotionValue(messageMotionField);
+    get('#message-motion').value = motion;
+    get('#message-tilt').value = messageMotionValue(messageTiltField);
+    get('#message-tilt').disabled = motion !== 'sway';
     get('#message-scroll-options').hidden = mode.value !== 'scroll';
     get('#message-scroll-loop').value = config.messageDisplay?.loop ? 'loop' : 'stop';
     get('#message-scroll-speed').value = config.messageDisplay?.speed ?? messageSpeed.initial;
@@ -1352,7 +1369,6 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
-        if (group.key === 'popup' && field.key === 'messageTilt') input.disabled = popup.messageMotion !== 'sway';
       }
     }
     get('#placement').disabled = config.layout === 'underbar' || (config.layout === 'popup' && popup.position === 'random');
@@ -1583,6 +1599,18 @@
     };
   }
   get('#layout').onchange = e => { config.layout = e.target.value; refresh(); };
+  get('#message-motion').onchange = e => {
+    const angle = messageMotionValue(messageTiltField);
+    if (angle !== messageTiltField.initial) config.messageTilt = angle;
+    config.messageMotion = e.target.value;
+    refresh();
+  };
+  get('#message-tilt').onchange = e => {
+    const angle = e.target.valueAsNumber;
+    if (validLayoutValue(messageTiltField, angle)) config.messageTilt = angle;
+    else status(messageTiltField.label + 'の設定範囲を確認してください。');
+    refresh();
+  };
   get('#message-typing').onchange = e => {
     if (e.target.checked) config.messageTyping = true;
     else delete config.messageTyping;

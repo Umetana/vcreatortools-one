@@ -19,7 +19,7 @@ async function run() {
     const builder = await context.newPage();
     await builder.goto(url('builder.html'));
     const version = await builder.locator('#builder-version').textContent();
-    assert.match(version, /^4\.0\.0-dev\.\d+$/);
+    assert.match(version, /^4\.\d+\.\d+-dev\.\d+$/);
     assert.ok(template.name.endsWith(`(${version})`));
     assert.ok(readFileSync(path.join(__dirname, '../README.md'), 'utf8').split(/\r?\n/)[0].endsWith(version));
     const obs = await context.newPage();
@@ -592,6 +592,44 @@ async function run() {
     await load(obs, updatedLayouts.replace('"lanes": 1', '"lanes": 6'));
     assert.match(await obs.locator('output').innerText(), /Underbar横流し/);
     assert.equal(await dump(obs), updatedLayouts);
+    // 本文を動かしても、長文は1行で省略し、同じレーンのカード間隔を保つ。
+    for (const direction of ['rtl', 'ltr']) {
+      const settings = JSON.parse(updatedLayouts);
+      const gap = 47;
+      Object.assign(settings.underbar, { direction, lanes: 1, width: 300, gap, speed: 300, scale: 125 });
+      settings.components.find(part => part.id === 'message').enabled = true;
+      Object.assign(settings, { messageMotion: 'float', messageDisplay: { mode: 'ellipsis' } });
+      await load(obs, JSON.stringify(settings));
+      await obs.evaluate(() => {
+        window.callbacks.clear();
+        const sample = document.querySelector('#sample');
+        sample.click();
+        sample.click();
+      });
+      await obs.clock.runFor(32);
+      const waiting = await obs.locator('.ticker-item[data-underbar-state="waiting"]').evaluateAll(els =>
+        els.map(el => getComputedStyle(el.querySelector('.popup-message-glyph')).animationPlayState));
+      assert.deepEqual(waiting, ['paused']);
+      await obs.clock.runFor(1800);
+      const rows = await running.evaluateAll(els => els.map(el => {
+        const card = el.querySelector('.card');
+        const message = card.querySelector('.message');
+        const glyph = message.querySelector('.popup-message-glyph');
+        const { left, right } = card.getBoundingClientRect();
+        return { left, right, width: card.offsetWidth, clipped: message.scrollWidth > message.clientWidth,
+          ellipsis: getComputedStyle(message).textOverflow, oneLine: getComputedStyle(message).whiteSpace === 'nowrap',
+          motion: getComputedStyle(glyph).animationName };
+      }).sort((a, b) => a.left - b.left));
+      assert.equal(rows.length, 2);
+      for (const row of rows) {
+        assert.equal(row.width, 300);
+        assert.ok(row.clipped && row.oneLine);
+        assert.equal(row.ellipsis, 'ellipsis');
+        assert.equal(row.motion, 'popup-message-float');
+      }
+      const distance = rows[1].left - rows[0].right;
+      assert.ok(distance >= gap - 1 && distance <= gap + 7, `${direction}: ${distance}px`);
+    }
     // 最下段に長文がいても、それより上の短文レーン同士は指定した間隔にする。
     for (const laneGap of [10, 36]) {
       const settings = JSON.parse(updatedLayouts);

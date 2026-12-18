@@ -32,7 +32,7 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 公開カタログは `catalogVersion: 1` の一覧を取得し、最低対応版を確認して選択された設定JSONを `parseConfig` に通す。ビルダーとOBS用ページは選択画面を共用する。取得は利用者の操作で開始し、OBSの再起動ではローカルに保存した設定を読み込む。新作の公開は専用リポジトリの一覧と設定JSONを更新する。 [カタログのリポジトリ](https://github.com/Umetana/vct-v4-catalog)
 
-開発中は、利用者向けの機能が揃った区切りで `4.0.0-dev.N` の末尾を進める。同じ区切りに含まれる修正や内部整理は同じ版にまとめる。版を更新する際は、[app.js](app.js) の `templateVersion`、[template.json](template.json) のテンプレート名、[README](README.md) の見出しを同じコミットで揃える。ビルダーのタイトルと公開プリセットの最低対応版の判定は `templateVersion` を使う。設定JSONの `schemaVersion` は独立して管理する。
+開発版の番号はリリース予定版に `-dev.N` を付ける。たとえば正式版 `4.2.0` に向けた初回の開発版は `4.2.0-dev.1`。利用者向けの機能が揃った区切りで末尾を進める。版を更新する際は、[app.js](app.js) の `templateVersion`、[template.json](template.json) のテンプレート名、[README](README.md) の見出しを同じコミットで揃える。ビルダーのタイトルと公開プリセットの最低対応版の判定は `templateVersion` を使う。設定JSONの `schemaVersion` は独立して管理する。
 
 カードの書体を指定する場合は、設定JSONの `font` に `{"kind":"sans"}`、`{"kind":"serif"}`、`{"kind":"mono"}`、または `{"kind":"local","name":"書体名"}` を入れる。省略すると標準書体になる。公開プリセットに `font` を含める場合、最低対応版を `4.0.0-dev.14` 以降にする。
 
@@ -46,6 +46,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 4. 模擬入力で対象・対象外の両方を試し、カードの再描画だけでは画面演出が再発動しないことを確かめる。分類を変更した場合は模擬の受信原本をアダプターにも通す。
 
 ## 設定スキーマと互換性
+
+共通の本文演出は `messageMotion`（`none`、`sway`、`float`、`shake`）と `messageTilt`（整数1〜8度）で指定する。共通の `messageMotion` を省略した設定では、ポップアップに限り旧設定の `popup.messageMotion` と `popup.messageTilt` を使う。Underbarの待機カードでは本文のアニメーションを一時停止する。移動やカード間隔の計算は外側のカード寸法を使う。
 
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。
 
