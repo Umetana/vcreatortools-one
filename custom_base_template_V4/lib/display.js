@@ -76,9 +76,11 @@
     let speed;
     let slope = 0;
     let rising = false;
+    let sliding = false;
     const gap = 12;
     const swayPeriod = 3000;
     const tailLength = 150;
+    const slideSpeed = 2400;
 
     function reset() {
       if (frame !== null) cancelAnimationFrame(frame);
@@ -101,6 +103,12 @@
       }
     }
     function positionX(record) {
+      if (record.slide) {
+        const { from, to, enter, leaveAt, leave } = record.slide;
+        if (record.elapsed < enter) return record.x + (from - record.x) * (1 - record.elapsed / enter) ** 2;
+        if (record.elapsed < leaveAt) return record.x;
+        return record.x + (to - record.x) * Math.min(1, (record.elapsed - leaveAt) / leave) ** 2;
+      }
       return record.x + slope * (record.y + record.height / 2) +
         record.sway * Math.sin(record.elapsed * 2 * Math.PI / swayPeriod);
     }
@@ -113,10 +121,11 @@
       const width = root.clientWidth;
       const active = [];
       for (const record of records) {
-        record.y += distance;
+        if (!sliding) record.y += distance;
         record.elapsed += elapsed;
         const x = positionX(record);
-        const outside = rising ? record.y + record.height <= 0 : record.y - record.padY - record.tailY >= height ||
+        const outside = sliding ? record.elapsed >= record.slide.leaveAt + record.slide.leave
+          : rising ? record.y + record.height <= 0 : record.y - record.padY - record.tailY >= height ||
           (slope > 0 && x - record.padX - record.tailX >= width) ||
           (slope < 0 && x + record.width + record.padX + record.tailX <= 0);
         if (outside) remove(record.id);
@@ -132,8 +141,10 @@
     function sync(comments, settings) {
       if (!comments.length) { reset(); return; }
       const nextRising = settings.fall === 'rise';
-      if (rising !== nextRising) reset();
+      const nextSliding = settings.fall === 'slide';
+      if (rising !== nextRising || sliding !== nextSliding) reset();
       rising = nextRising;
+      sliding = nextSliding;
       speed = rising ? settings.riseSpeed : settings.speed;
       const meteor = settings.fall === 'meteor';
       const fallRadians = meteor ? settings.fallAngle * Math.PI / 180 : 0;
@@ -153,7 +164,9 @@
         const card = root.children[i];
         const old = previous.get(comment.displayOrder);
         const seed = comment.popupSeed;
-        const center = old?.center ?? width * (settings.x + (seed.x * 2 - 1) * settings.spreadX) / 100;
+        const center = old?.center ?? width * (sliding
+          ? settings.slideX + (seed.x * 2 - 1) * settings.slideSpreadX
+          : settings.x + (seed.x * 2 - 1) * settings.spreadX) / 100;
         const cardWidth = card.offsetWidth;
         const height = card.offsetHeight;
         const tail = card.querySelector('.meteor-tail');
@@ -199,13 +212,23 @@
         const padY = Math.max(0, (cardWidth * sine + height * cosine - height) / 2);
         const margin = Math.min(space / 2, sway + padX);
         const x = limit(center - cardWidth / 2, margin, margin, space - margin);
-        const start = old?.start ?? (rising
-          ? limit(viewportHeight * (settings.riseY + (seed.y * 2 - 1) * settings.riseSpreadY) / 100 - height / 2,
+        const start = old?.start ?? (rising || sliding
+          ? limit(viewportHeight * (sliding ? settings.slideY + (seed.y * 2 - 1) * settings.slideSpreadY
+            : settings.riseY + (seed.y * 2 - 1) * settings.riseSpreadY) / 100 - height / 2,
             0, 0, Math.max(0, viewportHeight - height))
           : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
         const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
           width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
-        if (!meteor && !rising) place(record, records);
+        if (sliding) {
+          const left = -cardWidth - 16;
+          const right = width + 16;
+          const rtl = settings.slideDirection === 'rtl';
+          const from = rtl ? right : left;
+          const to = rtl ? left : right;
+          const enter = Math.max(.12, Math.abs(x - from) / slideSpeed) * 1000;
+          const leave = Math.max(.12, Math.abs(to - x) / slideSpeed) * 1000;
+          record.slide = old?.slide ?? { from, to, enter, leave, leaveAt: enter + settings.slideHold * 1000 };
+        } else if (!meteor && !rising) place(record, records);
         paint(record);
         records.push(record);
       }

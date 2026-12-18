@@ -1719,6 +1719,31 @@ async function run() {
     assert.ok(fading > 0 && fading < .7);
     await motionObs.clock.runFor(1500);
     assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('slide');
+    assert.equal(await motionBuilder.locator('#motion-slideHold').inputValue(), '1.5');
+    await motionBuilder.locator('#motion-slideHold').fill('2.5');
+    await motionBuilder.locator('#motion-slideHold').blur();
+    const slide = JSON.parse(await dump(motionBuilder));
+    assert.equal(slide.motion.slideHold, 2.5);
+    for (const direction of ['ltr', 'rtl']) {
+      Object.assign(slide.motion, { slideDirection: direction, slideX: 50, slideY: 60, slideSpreadX: 12, slideSpreadY: 10 });
+      await load(motionObs, JSON.stringify(slide));
+      await sendFall([.25, .25]);
+      await sendFall([.25, .25]);
+      const entry = await boxes();
+      assert.equal(entry.length, 2);
+      assert.ok(entry.every(box => direction === 'ltr' ? box.center < 0 : box.center > 1920));
+      await motionObs.clock.runFor(800);
+      const stop = await boxes();
+      assert.ok(stop.every(box => Math.abs(box.center - 844.8) < .5 && Math.abs((box.top + box.bottom) / 2 - 594) < .5));
+      await motionObs.clock.runFor(1700);
+      assert.deepEqual(await boxes(), stop);
+      await motionObs.clock.runFor(650);
+      const leave = await boxes();
+      assert.ok(leave.every(box => direction === 'ltr' ? box.center > stop[0].center : box.center < stop[0].center));
+      await motionObs.clock.runFor(600);
+      assert.equal(await motionCards.count(), 0);
+    }
     assert.deepEqual(errors, []);
     console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替、落下時の間隔・退場');
   } finally { await browser.close(); }

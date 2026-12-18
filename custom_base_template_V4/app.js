@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.7';
+  const templateVersion = '4.2.0-dev.8';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -286,7 +286,8 @@
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
     { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
       { key: 'fall', initial: 'straight', label: 'カードの動き',
-        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）', rise: '下からふわっと浮く' } },
+        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
+          rise: '下からふわっと浮く', slide: '横から入って止まる' } },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -301,7 +302,13 @@
       { key: 'speed', initial: 200, label: '落下速度（px/秒）', min: 40, max: 900 },
       { key: 'riseY', initial: 82, label: '浮上する出現位置Y（画面の%）', min: 0, max: 100, riseOnly: true },
       { key: 'riseSpreadY', initial: 8, label: '浮上するYのばらつき（±%）', min: 0, max: 50, riseOnly: true },
-      { key: 'riseSpeed', initial: 120, label: '浮上速度（px/秒）', min: 40, max: 900, riseOnly: true }
+      { key: 'riseSpeed', initial: 120, label: '浮上速度（px/秒）', min: 40, max: 900, riseOnly: true },
+      { key: 'slideDirection', initial: 'ltr', label: '入る方向', options: { ltr: '左から右', rtl: '右から左' }, slideOnly: true },
+      { key: 'slideX', initial: 50, label: '停止位置X（画面の%）', min: 0, max: 100, slideOnly: true },
+      { key: 'slideY', initial: 60, label: '停止位置Y（画面の%）', min: 0, max: 100, slideOnly: true },
+      { key: 'slideSpreadX', initial: 12, label: '停止位置Xのばらつき（±%）', min: 0, max: 50, slideOnly: true },
+      { key: 'slideSpreadY', initial: 18, label: '停止位置Yのばらつき（±%）', min: 0, max: 50, slideOnly: true },
+      { key: 'slideHold', initial: 1.5, label: '停止時間（秒）', min: .5, max: 10, step: .5, slideOnly: true }
     ] }
   ];
   function layoutValues(group, fields) {
@@ -314,7 +321,7 @@
   function validLayoutValue(field, value) {
     if (field.checkbox) return typeof value === 'boolean';
     return field.options ? typeof value === 'string' && Object.hasOwn(field.options, value)
-      : Number.isInteger(value) && value >= field.min && value <= field.max;
+      : typeof value === 'number' && Number.isInteger(value / (field.step ?? 1)) && value >= field.min && value <= field.max;
   }
   function validStackInsets(stack) {
     return (stack.topInset ?? 0) + (stack.bottomInset ?? 0) <= 95;
@@ -976,7 +983,7 @@
         if (field.checkbox) return `<label class="stack-fit-input"><input id="${id}" type="checkbox"> ${field.label}</label>`;
         return `<label>${field.label}${field.options
           ? `<select id="${id}">${Object.entries(field.options).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select>`
-          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
+          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}" step="${field.step ?? 1}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
       }).join('')}</div>${group.key === 'stack'
         ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
         : group.key === 'motion' ? '<p id="motion-y-hint"></p>'
@@ -1427,9 +1434,11 @@
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
-          if (field.riseOnly || ['y', 'spreadY', 'speed'].includes(field.key)) {
-            input.closest('label').hidden = field.riseOnly ? !rising : rising;
-          }
+          const sliding = config.motion?.fall === 'slide';
+          if (field.riseOnly) input.closest('label').hidden = !rising;
+          else if (field.slideOnly) input.closest('label').hidden = !sliding;
+          else if (['x', 'spreadX'].includes(field.key)) input.closest('label').hidden = sliding;
+          else if (['y', 'spreadY', 'speed'].includes(field.key)) input.closest('label').hidden = rising || sliding;
         }
         if (group.key === 'motion' && ['fallAngle', 'cardAngle', 'tail', 'tailStyle', 'tailStrength'].includes(field.key)) {
           input.disabled = config.motion?.fall !== 'meteor' ||
@@ -1439,6 +1448,7 @@
     }
     get('#motion-y-hint').textContent = config.motion?.fall === 'rise'
       ? '浮上位置Yは画面上端を0%としたカード中心の位置です。'
+      : config.motion?.fall === 'slide' ? '停止位置X/Yは画面の左上を0%としたカード中心の位置です。'
       : '落下位置Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。';
     get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||
       (config.layout === 'popup' && popup.position === 'random');
