@@ -47,13 +47,15 @@ VCT Comment Builderでは、表示方式・カード装飾・画面演出を一�
 
 ## 設定スキーマと互換性
 
+モーション表示は `layout: "motion"` と `motion.fall` を使う。公開プリセットの最低対応版は `4.2.0`。移動と退場は [display.js](lib/display.js) で管理し、ビルダーとOBS用ページで共用する。 [モーション表示の仕様](SPEC.md#モーション表示)
+
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。
 
 縦積みの `stack.topInset` と `stack.bottomInset` は台紙の高さに対する整数%で、合計95%以下。両方を省略した場合は `areaStyle.paddingY` を使用する。縦積みの `stack.fit` は省略または `false` で従来の見切れ、`true` で収まらない古いカードを非表示にする。これらの項目を含む公開プリセットの最低対応版は `4.0.0-dev.16`。
 
 `popup.tilt` はポップアップ初回描画時の傾きの上限（±0〜15度の整数）。省略時は0。描画時に決めた角度はコメントに保持する。`tilt` を含む公開プリセットの最低対応版は `4.0.0-dev.18`。
 
-本文演出は `messageTyping`（真偽値）、`popup.messageMotion`（`none`、`sway`、`float`、`shake`）、`popup.messageTilt`（整数1〜8度）で指定する。公開プリセットで指定する場合、正式版の最低対応版は `4.1.0`。再描画時の演出位置はコメントの表示開始時刻から計算する。
+本文演出は `messageTyping`（真偽値）、共通の `messageMotion`（`none`、`sway`、`float`、`shake`）と `messageTilt`（整数1〜8度）で指定する。共通の動きを含む公開プリセットの正式版の最低対応版は `4.2.0`。共通の `messageMotion` が省略された設定では、ポップアップに限り `4.1.0` の `popup.messageMotion` と `popup.messageTilt` を使う。再描画時の演出位置はコメントの表示開始時刻から計算する。
 
 表示方式ごとの項目は `layoutOptions` にある。項目定義は入力欄、既定値、JSON検証で共用する。保存した値を既存の表示処理の設定に変換する箇所は `displaySettings` と `render` にある。
 

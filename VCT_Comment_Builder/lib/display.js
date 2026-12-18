@@ -3,7 +3,10 @@
   'use strict';
   const limit = (v, fallback, min, max) => Math.min(max, Math.max(min, Number.isFinite(Number(v)) ? Number(v) : fallback));
   const popup = c => c.DISPLAY_MODE === 'popup';
-  const capacity = c => popup(c) ? Math.round(limit(c.POPUP_MAX_ITEMS, 12, 1, 50)) : Math.max(1, Number(c.MAX_ITEMS) || 10);
+  const capacity = c => {
+    if (c.DISPLAY_MODE === 'motion') return 24;
+    return popup(c) ? Math.round(limit(c.POPUP_MAX_ITEMS, 12, 1, 50)) : Math.max(1, Number(c.MAX_ITEMS) || 10);
+  };
   const duration = c => popup(c) ? limit(c.POPUP_DURATION, 6, 1, 30) * 1000 : Math.max(0, Number(c.AUTO_HIDE_MS) || 0);
   const createSeed = () => ({ x: Math.random(), y: Math.random() });
   const style = (comment, c) => {
@@ -65,6 +68,173 @@
       reset() { resize.disconnect(); },
       update
     };
+  }
+  function createFall(root, remove) {
+    let records = [];
+    let frame = null;
+    let previousTime = null;
+    let speed;
+    let slope = 0;
+    let rising = false;
+    let sliding = false;
+    const gap = 12;
+    const swayPeriod = 3000;
+    const tailLength = 150;
+    const slideSpeed = 2400;
+
+    function reset() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      records = [];
+      frame = previousTime = null;
+    }
+    function place(record, older) {
+      for (const other of older) {
+        const reach = record.sway + other.sway + gap;
+        if (record.x < other.x + other.width + reach && record.x + record.width + reach > other.x) {
+          record.y = Math.min(record.y, other.y - record.height - gap);
+        }
+      }
+    }
+    function paint(record) {
+      record.card.style.transform = `translate(${positionX(record)}px, ${record.y}px) rotate(${record.angle}deg)`;
+      if (rising) {
+        const progress = (record.start - record.y) / Math.max(1, record.start + record.height);
+        record.card.style.opacity = String(limit((1 - progress) / .4, 1, 0, 1));
+      }
+    }
+    function positionX(record) {
+      if (record.slide) {
+        const { from, to, enter, leaveAt, leave } = record.slide;
+        if (record.elapsed < enter) return record.x + (from - record.x) * (1 - record.elapsed / enter) ** 2;
+        if (record.elapsed < leaveAt) return record.x;
+        return record.x + (to - record.x) * Math.min(1, (record.elapsed - leaveAt) / leave) ** 2;
+      }
+      return record.x + slope * (record.y + record.height / 2) +
+        record.sway * Math.sin(record.elapsed * 2 * Math.PI / swayPeriod);
+    }
+    function tick(time) {
+      frame = null;
+      const elapsed = previousTime === null ? 0 : time - previousTime;
+      const distance = elapsed * speed / 1000 * (rising ? -1 : 1);
+      previousTime = time;
+      const height = root.clientHeight;
+      const width = root.clientWidth;
+      const active = [];
+      for (const record of records) {
+        if (!sliding) record.y += distance;
+        record.elapsed += elapsed;
+        const x = positionX(record);
+        const outside = sliding ? record.elapsed >= record.slide.leaveAt + record.slide.leave
+          : rising ? record.y + record.height <= 0 : record.y - record.padY - record.tailY >= height ||
+          (slope > 0 && x - record.padX - record.tailX >= width) ||
+          (slope < 0 && x + record.width + record.padX + record.tailX <= 0);
+        if (outside) remove(record.id);
+        else {
+          paint(record);
+          active.push(record);
+        }
+      }
+      records = active;
+      if (records.length) frame = requestAnimationFrame(tick);
+      else previousTime = null;
+    }
+    function sync(comments, settings) {
+      if (!comments.length) { reset(); return; }
+      const nextRising = settings.fall === 'rise';
+      const nextSliding = settings.fall === 'slide';
+      if (rising !== nextRising || sliding !== nextSliding) reset();
+      rising = nextRising;
+      sliding = nextSliding;
+      speed = rising ? settings.riseSpeed : settings.speed;
+      const meteor = settings.fall === 'meteor';
+      const fallRadians = meteor ? settings.fallAngle * Math.PI / 180 : 0;
+      slope = Math.tan(fallRadians);
+      const angle = meteor ? settings.cardAngle : 0;
+      const localTailAngle = meteor ? -settings.fallAngle - angle : 0;
+      const radians = angle * Math.PI / 180;
+      const cosine = Math.cos(radians);
+      const sine = Math.abs(Math.sin(radians));
+      const width = root.clientWidth;
+      const viewportHeight = root.clientHeight;
+      const previous = new Map(records.map(record => [record.id, record]));
+      records = [];
+      // 先着順に配置し、横幅が重なるカードは先着カードの上で間隔を空ける。
+      for (let i = comments.length - 1; i >= 0; i--) {
+        const comment = comments[i];
+        const card = root.children[i];
+        const old = previous.get(comment.displayOrder);
+        const seed = comment.popupSeed;
+        const center = old?.center ?? width * (sliding
+          ? settings.slideX + (seed.x * 2 - 1) * settings.slideSpreadX
+          : settings.x + (seed.x * 2 - 1) * settings.spreadX) / 100;
+        const cardWidth = card.offsetWidth;
+        const height = card.offsetHeight;
+        const tail = card.querySelector('.meteor-tail');
+        let tailX = 0;
+        let tailY = 0;
+        if (tail) {
+          const radians = localTailAngle * Math.PI / 180;
+          const dx = Math.sin(radians);
+          const dy = -Math.cos(radians);
+          const halfAcross = (Math.abs(dy) * cardWidth + Math.abs(dx) * height) / 2;
+          const halfAlong = (Math.abs(dx) * cardWidth + Math.abs(dy) * height) / 2;
+          const entry = tail.dataset.style === 'entry';
+          const travel = entry ? 2 * halfAlong + tailLength : tailLength;
+          const sideReach = entry ? halfAcross + 26 : 16;
+          tail.style.setProperty('--meteor-tail-angle', localTailAngle + 'deg');
+          tail.style.setProperty('--meteor-tail-length', travel + 'px');
+          const emitters = [...tail.children];
+          for (const [i, emitter] of emitters.entries()) {
+            // 枠の交点が求まる範囲に起点を散らし、先端側か後端側に配置する。
+            const spread = (2 * i / (emitters.length - 1) - 1) * halfAcross * (entry ? .34 : .75);
+            const ox = -dy * spread;
+            const oy = dx * spread;
+            const direction = entry ? -1 : 1;
+            const vx = dx * direction;
+            const vy = dy * direction;
+            const tx = Math.abs(vx) < .0001 ? Infinity : (Math.sign(vx) * cardWidth / 2 - ox) / vx;
+            const ty = Math.abs(vy) < .0001 ? Infinity : (Math.sign(vy) * height / 2 - oy) / vy;
+            const edge = Math.min(tx, ty);
+            emitter.style.left = cardWidth / 2 + ox + edge * vx + 'px';
+            emitter.style.top = height / 2 + oy + edge * vy + 'px';
+            if (entry) {
+              const acrossFace = i % 4 === 0;
+              const drift = acrossFace ? halfAcross * .22 : halfAcross + 12 + i % 5 * 3;
+              emitter.style.setProperty('--particle-side', Math.sign(spread) * drift + 'px');
+            }
+          }
+          tailX = travel * Math.abs(Math.sin(fallRadians)) + sideReach;
+          tailY = travel * Math.cos(fallRadians) + sideReach;
+        }
+        const space = Math.max(0, width - cardWidth);
+        const sway = settings.fall === 'sway' || rising ? Math.min(rising ? 30 : settings.swayWidth, space / 2) : 0;
+        const padX = Math.max(0, (cardWidth * cosine + height * sine - cardWidth) / 2);
+        const padY = Math.max(0, (cardWidth * sine + height * cosine - height) / 2);
+        const margin = Math.min(space / 2, sway + padX);
+        const x = limit(center - cardWidth / 2, margin, margin, space - margin);
+        const start = old?.start ?? (rising || sliding
+          ? limit(viewportHeight * (sliding ? settings.slideY + (seed.y * 2 - 1) * settings.slideSpreadY
+            : settings.riseY + (seed.y * 2 - 1) * settings.riseSpreadY) / 100 - height / 2,
+            0, 0, Math.max(0, viewportHeight - height))
+          : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
+        const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
+          width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
+        if (sliding) {
+          const left = -cardWidth - 16;
+          const right = width + 16;
+          const rtl = settings.slideDirection === 'rtl';
+          const from = rtl ? right : left;
+          const to = rtl ? left : right;
+          const enter = Math.max(.12, Math.abs(x - from) / slideSpeed) * 1000;
+          const leave = Math.max(.12, Math.abs(to - x) / slideSpeed) * 1000;
+          record.slide = old?.slide ?? { from, to, enter, leave, leaveAt: enter + settings.slideHold * 1000 };
+        } else if (!meteor && !rising) place(record, records);
+        paint(record);
+        records.push(record);
+      }
+      if (frame === null) frame = requestAnimationFrame(tick);
+    }
+    return { sync, reset };
   }
   function createMessageScroller(root) {
     const pause = 750;
@@ -131,5 +301,5 @@
     }
     return { observe, remove, clear };
   }
-  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createStackFit, createMessageScroller });
+  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createStackFit, createFall, createMessageScroller });
 })();

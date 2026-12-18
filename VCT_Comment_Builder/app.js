@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.1.0';
+  const templateVersion = '4.2.0';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -252,7 +252,10 @@
     { key: 'bottomInset', initial: '', label: '下から除く（%）', min: 0, max: 95, optional: true },
     { key: 'fit', initial: false, label: '収まらない古いカードを隠す', checkbox: true }
   ];
-  const defaultPopupMessageTilt = 3;
+  const messageMotionField = { key: 'messageMotion', initial: 'none', label: '表示中の本文の動き（試験）',
+    options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } };
+  const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
+  const messageMotionFields = [messageMotionField, messageTiltField];
   const popupFields = [
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
@@ -262,9 +265,6 @@
     { key: 'width', initial: 420, label: 'カード幅（px）', min: 160, max: 1200 },
     { key: 'scale', initial: 100, label: 'カード倍率（%）', min: 25, max: 200 },
     { key: 'tilt', initial: 0, label: '傾きのばらつき（±°）', min: 0, max: 15 },
-    { key: 'messageMotion', initial: 'none', label: '表示中の本文の動き（試験）',
-      options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } },
-    { key: 'messageTilt', initial: defaultPopupMessageTilt, label: '本文の傾き（±°）', min: 1, max: 8 },
     { key: 'seconds', initial: 6, label: '保持時間（秒）', min: 1, max: 30 },
     { key: 'limit', initial: 12, label: '最大表示件数', min: 1, max: 50 }
   ];
@@ -283,15 +283,45 @@
   const layoutOptions = [
     { key: 'stack', layout: 'vertical-stack', label: '縦積み', fields: stackFields },
     { key: 'popup', layout: 'popup', label: 'ポップアップ', fields: popupFields },
-    { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields }
+    { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
+    { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
+      { key: 'fall', initial: 'straight', label: 'カードの動き',
+        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
+          rise: '下からふわっと浮く', slide: '横から入って止まる' } },
+      { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
+      { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
+      { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
+      { key: 'tail', initial: false, label: '流星に光の尾を付ける', checkbox: true },
+      { key: 'tailStyle', initial: 'rear', label: '光の粒の出方',
+        options: { rear: '後端から広がる', entry: '先端から両脇に流れる（大気圏突入）' } },
+      { key: 'tailStrength', initial: 100, label: '光の粒の量（%）', min: 25, max: 250 },
+      { key: 'x', initial: 50, label: '出現位置X（画面の%）', min: 0, max: 100 },
+      { key: 'y', initial: -48, label: '出現位置Y（画面上端からのpx）', min: -1080, max: 0 },
+      { key: 'spreadX', initial: 36, label: 'Xのばらつき（±%）', min: 0, max: 50 },
+      { key: 'spreadY', initial: 32, label: 'Yのばらつき（±px）', min: 0, max: 540 },
+      { key: 'speed', initial: 200, label: '落下速度（px/秒）', min: 40, max: 900 },
+      { key: 'riseY', initial: 82, label: '浮上する出現位置Y（画面の%）', min: 0, max: 100, riseOnly: true },
+      { key: 'riseSpreadY', initial: 8, label: '浮上するYのばらつき（±%）', min: 0, max: 50, riseOnly: true },
+      { key: 'riseSpeed', initial: 120, label: '浮上速度（px/秒）', min: 40, max: 900, riseOnly: true },
+      { key: 'slideDirection', initial: 'ltr', label: '入る方向', options: { ltr: '左から右', rtl: '右から左' }, slideOnly: true },
+      { key: 'slideX', initial: 50, label: '停止位置X（画面の%）', min: 0, max: 100, slideOnly: true },
+      { key: 'slideY', initial: 60, label: '停止位置Y（画面の%）', min: 0, max: 100, slideOnly: true },
+      { key: 'slideSpreadX', initial: 12, label: '停止位置Xのばらつき（±%）', min: 0, max: 50, slideOnly: true },
+      { key: 'slideSpreadY', initial: 18, label: '停止位置Yのばらつき（±%）', min: 0, max: 50, slideOnly: true },
+      { key: 'slideHold', initial: 1.5, label: '停止時間（秒）', min: .5, max: 10, step: .5, slideOnly: true }
+    ] }
   ];
   function layoutValues(group, fields) {
     return Object.fromEntries(fields.map(field => [field.key, config[group]?.[field.key] ?? field.initial]));
   }
+  function messageMotionValue(field) {
+    const legacy = config.layout === 'popup' && config.messageMotion === undefined ? config.popup : undefined;
+    return config[field.key] ?? legacy?.[field.key] ?? field.initial;
+  }
   function validLayoutValue(field, value) {
     if (field.checkbox) return typeof value === 'boolean';
     return field.options ? typeof value === 'string' && Object.hasOwn(field.options, value)
-      : Number.isInteger(value) && value >= field.min && value <= field.max;
+      : typeof value === 'number' && Number.isInteger(value / (field.step ?? 1)) && value >= field.min && value <= field.max;
   }
   function validStackInsets(stack) {
     return (stack.topInset ?? 0) + (stack.bottomInset ?? 0) <= 95;
@@ -381,6 +411,12 @@
     }
   }
   const lifetime = display.createLifetime(removeItem);
+  const fall = display.createFall(cards, removeItem);
+  const motionFields = layoutOptions.find(group => group.key === 'motion').fields;
+  function syncFall() {
+    fall.sync(items, layoutValues('motion', motionFields));
+  }
+  window.addEventListener('pagehide', fall.reset);
   const ticker = window.VCT_UNDERBAR.create(removeItem, {
     now: () => performance.now(), frame: fn => requestAnimationFrame(fn),
     cancel: id => cancelAnimationFrame(id), width: () => cards.clientWidth
@@ -402,9 +438,14 @@
     let value;
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
-    if (!['vertical-stack', 'popup', 'underbar'].includes(value.layout)) throw Error('未対応の表示方式です。');
+    if (!layoutOptions.some(group => group.layout === value.layout)) throw Error('未対応の表示方式です。');
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
-        && !layoutOptions.some(group => group.key === k))) throw Error('未対応の設定項目があります。');
+        && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
+      throw Error('未対応の設定項目があります。');
+    }
+    for (const field of messageMotionFields) {
+      if (Object.hasOwn(value, field.key) && !validLayoutValue(field, value[field.key])) throw Error(field.label + 'の設定を確認してください。');
+    }
     if ('messageTyping' in value && typeof value.messageTyping !== 'boolean') throw Error('本文の入力演出の設定を確認してください。');
     if (typeof value.popup?.messageTiltEnabled === 'boolean') {
       if (!Object.hasOwn(value.popup, 'messageMotion')) value.popup.messageMotion = value.popup.messageTiltEnabled ? 'sway' : 'none';
@@ -421,9 +462,10 @@
     for (const { key, label, fields } of layoutOptions) {
       if (!(key in value)) continue;
       const options = value[key];
+      const allowedFields = key === 'popup' ? [...fields, ...messageMotionFields] : fields;
       if (!options || typeof options !== 'object' || Array.isArray(options) ||
           !Object.entries(options).every(([name, entry]) => key === 'underbar' && name === 'textMode'
-            ? ['ellipsis', 'wrap'].includes(entry) : fields.some(field => field.key === name && validLayoutValue(field, entry)))) {
+            ? ['ellipsis', 'wrap'].includes(entry) : allowedFields.some(field => field.key === name && validLayoutValue(field, entry)))) {
         throw Error(label + 'の設定を確認してください。');
       }
       if (key === 'stack' && !validStackInsets(options)) throw Error('上下から除く割合の合計は95%以下にしてください。');
@@ -593,6 +635,26 @@
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
+    if (!placed && config.layout === 'motion' && config.motion?.fall === 'meteor' && config.motion.tail) {
+      const tail = document.createElement('span');
+      tail.className = 'meteor-tail';
+      tail.dataset.style = config.motion.tailStyle ?? 'rear';
+      tail.setAttribute('aria-hidden', 'true');
+      const particleCount = Math.round(20 * (config.motion.tailStrength ?? 100) / 100);
+      for (let i = 0; i < particleCount; i++) {
+        const emitter = document.createElement('span');
+        emitter.className = 'meteor-tail-emitter';
+        const particle = document.createElement('span');
+        particle.className = 'meteor-tail-particle';
+        particle.style.setProperty('--particle-drift', ((i * 7) % 29 - 14) + 'px');
+        particle.style.setProperty('--particle-size', (3 + i % 3) + 'px');
+        particle.style.animationDuration = (410 + (i % 4) * 70) + 'ms';
+        particle.style.animationDelay = -(i * 57) + 'ms';
+        emitter.append(particle);
+        tail.append(emitter);
+      }
+      card.append(tail);
+    }
     const pool = config.cardStyle?.images;
     if (pool?.length) {
       // コメントの初回描画で選び、再描画を挟んでも保持する。
@@ -677,12 +739,12 @@
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
         const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
           Number.isFinite(item.messageTypingStartedAt);
-        const motion = config.layout === 'popup' ? config.popup?.messageMotion : undefined;
+        const motion = messageMotionValue(messageMotionField);
         if (motion === 'shake') {
           el.classList.add('popup-message-motion', 'popup-message-shake');
           el.style.animationDelay = -elapsed + 'ms';
         }
-        if (motion === 'sway') el.style.setProperty('--popup-message-angle', (config.popup.messageTilt ?? defaultPopupMessageTilt) + 'deg');
+        if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
         animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
       }
       card.append(el);
@@ -720,12 +782,15 @@
     const settings = displaySettings();
     const popup = display.popup(settings);
     const underbar = config.layout === 'underbar';
+    const falling = config.layout === 'motion';
     const wasUnderbar = cards.classList.contains('underbar');
-    const full = underbar || (popup && settings.POPUP_PLACEMENT === 'random');
+    const full = falling || underbar || (popup && settings.POPUP_PLACEMENT === 'random');
+    if (!falling) fall.reset();
     const stack = layoutValues('stack', stackFields);
     cards.classList.toggle('stack-up', config.layout === 'vertical-stack' && stack.direction === 'up');
     cards.style.setProperty('--stack-gap', stack.gap + 'px');
     cards.classList.toggle('underbar', underbar);
+    cards.classList.toggle('fall', falling);
     cards.classList.toggle('popup', popup);
     cards.classList.toggle('full', full);
     const p = full ? null : config.placement;
@@ -782,6 +847,11 @@
     items.splice(display.capacity(settings));
     cards.replaceChildren(...items.map(item => renderCard(item)));
     Array.from(cards.children).forEach(observeMessage);
+    if (falling) {
+      lifetime.clear();
+      syncFall();
+      return;
+    }
     if (config.layout === 'vertical-stack' && stack.fit) stackFit.start();
     lifetime.sync(items, settings);
   }
@@ -805,7 +875,8 @@
         if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.remove(discarded);
       }
       if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.add(card);
-      lifetime.sync(items, settings);
+      if (config.layout === 'motion') syncFall();
+      else lifetime.sync(items, settings);
     }
     if (canTrigger && item.event?.isSupport) {
       if (config.rain?.enabled) screen.play({ kind: 'emoji-rain', ...rainSettings() });
@@ -831,7 +902,7 @@
   panel.hidden = !builder;
   panel.innerHTML = `<h2>${builder ? 'コメントの編集' : 'コメント表示設定'}</h2>
     <div class="groups"><fieldset><legend>デザイン</legend>
-    <label>表示方式 <select id="layout"><option value="vertical-stack">縦積み</option><option value="popup">ポップアップ</option><option value="underbar">Underbar（横流し）</option></select></label>
+    <label>表示方式 <select id="layout"><option value="vertical-stack">縦積み</option><option value="popup">ポップアップ</option><option value="underbar">Underbar（横流し）</option><option value="motion">モーション表示</option></select></label>
     <label><input type="checkbox" id="category-colors"> コメント種別で色分け</label>
     <label><input type="checkbox" id="member-comment-color"> メンバーの通常投稿を色分け</label>
     <details class="lighting-options"><summary>コメント種別の配色</summary>
@@ -912,9 +983,10 @@
         if (field.checkbox) return `<label class="stack-fit-input"><input id="${id}" type="checkbox"> ${field.label}</label>`;
         return `<label>${field.label}${field.options
           ? `<select id="${id}">${Object.entries(field.options).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select>`
-          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
+          : `<input id="${id}" type="number" min="${field.min}" max="${field.max}" step="${field.step ?? 1}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
       }).join('')}</div>${group.key === 'stack'
         ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
+        : group.key === 'motion' ? '<p id="motion-y-hint"></p>'
         : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>`}</fieldset>`).join('')}
     <fieldset id="placement"><legend>コメント欄の配置</legend><div class="positions">${placementFields.map(f =>
       `<label>${f.label}<input id="pos-${f.key}" type="number" min="${f.min}" max="${f.max}" step="${f.key === 'scale' ? 'any' : 1}"></label>`
@@ -922,6 +994,9 @@
     <fieldset><legend>表示要素と並び順</legend>
     <label>長文の表示<select id="message-mode"><option value=""></option>${Object.entries(messageModes).map(([mode, label]) => `<option value="${mode}">${label}</option>`).join('')}</select></label>
     <label><input id="message-typing" type="checkbox">本文を一文字ずつ表示（試験）</label>
+    <label>${messageMotionField.label}<select id="message-motion">${Object.entries(messageMotionField.options).map(([value, label]) =>
+      `<option value="${value}">${label}</option>`).join('')}</select></label>
+    <label>${messageTiltField.label}<input id="message-tilt" type="number" min="${messageTiltField.min}" max="${messageTiltField.max}"></label>
     <div id="message-scroll-options" hidden>
       <label>本文スクロールの繰り返し<select id="message-scroll-loop"><option value="stop">末尾で停止</option><option value="loop">ループ</option></select></label>
       <label>本文スクロール速度（px/秒）<input id="message-scroll-speed" type="number" min="${messageSpeed.min}" max="${messageSpeed.max}"></label>
@@ -1341,6 +1416,10 @@
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
     typing.disabled = config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
+    const motion = messageMotionValue(messageMotionField);
+    get('#message-motion').value = motion;
+    get('#message-tilt').value = messageMotionValue(messageTiltField);
+    get('#message-tilt').disabled = motion !== 'sway';
     get('#message-scroll-options').hidden = mode.value !== 'scroll';
     get('#message-scroll-loop').value = config.messageDisplay?.loop ? 'loop' : 'stop';
     get('#message-scroll-speed').value = config.messageDisplay?.speed ?? messageSpeed.initial;
@@ -1352,10 +1431,27 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
-        if (group.key === 'popup' && field.key === 'messageTilt') input.disabled = popup.messageMotion !== 'sway';
+        if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
+        if (group.key === 'motion') {
+          const rising = config.motion?.fall === 'rise';
+          const sliding = config.motion?.fall === 'slide';
+          if (field.riseOnly) input.closest('label').hidden = !rising;
+          else if (field.slideOnly) input.closest('label').hidden = !sliding;
+          else if (['x', 'spreadX'].includes(field.key)) input.closest('label').hidden = sliding;
+          else if (['y', 'spreadY', 'speed'].includes(field.key)) input.closest('label').hidden = rising || sliding;
+        }
+        if (group.key === 'motion' && ['fallAngle', 'cardAngle', 'tail', 'tailStyle', 'tailStrength'].includes(field.key)) {
+          input.disabled = config.motion?.fall !== 'meteor' ||
+            (['tailStyle', 'tailStrength'].includes(field.key) && !config.motion.tail);
+        }
       }
     }
-    get('#placement').disabled = config.layout === 'underbar' || (config.layout === 'popup' && popup.position === 'random');
+    get('#motion-y-hint').textContent = config.motion?.fall === 'rise'
+      ? '浮上位置Yは画面上端を0%としたカード中心の位置です。'
+      : config.motion?.fall === 'slide' ? '停止位置X/Yは画面の左上を0%としたカード中心の位置です。'
+      : '落下位置Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。';
+    get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||
+      (config.layout === 'popup' && popup.position === 'random');
     get('#category-colors').checked = !!config.categoryColors;
     get('#member-comment-color').checked = !!config.memberCommentColor;
     for (const key of ['showBadges', 'showUserFlags']) get('#' + key).checked = config[key] !== false;
@@ -1583,6 +1679,18 @@
     };
   }
   get('#layout').onchange = e => { config.layout = e.target.value; refresh(); };
+  get('#message-motion').onchange = e => {
+    const angle = messageMotionValue(messageTiltField);
+    if (angle !== messageTiltField.initial) config.messageTilt = angle;
+    config.messageMotion = e.target.value;
+    refresh();
+  };
+  get('#message-tilt').onchange = e => {
+    const angle = e.target.valueAsNumber;
+    if (validLayoutValue(messageTiltField, angle)) config.messageTilt = angle;
+    else status(messageTiltField.label + 'の設定範囲を確認してください。');
+    refresh();
+  };
   get('#message-typing').onchange = e => {
     if (e.target.checked) config.messageTyping = true;
     else delete config.messageTyping;
@@ -1717,6 +1825,7 @@
       <button type="button" data-layout-filter="all" aria-pressed="true">すべて</button>
       <button type="button" data-layout-filter="vertical-stack" aria-pressed="false">縦積み</button>
       <button type="button" data-layout-filter="popup" aria-pressed="false">ポップアップ</button>
+      <button type="button" data-layout-filter="motion" aria-pressed="false">モーション表示</button>
       <button type="button" data-layout-filter="underbar" aria-pressed="false">Underbar</button>
     </div>
     ${builder ? '<div id="preset-list"></div>' : ''}
@@ -1784,7 +1893,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.presetId = id;
-      if (['vertical-stack', 'popup', 'underbar'].includes(layout)) button.dataset.layout = layout;
+      if (layoutOptions.some(group => group.layout === layout)) button.dataset.layout = layout;
       button.innerHTML = '<span class="preset-example" aria-hidden="true"><span></span><span></span><span></span></span><strong></strong><span></span>';
       if (typeof thumbnail === 'string' && /^thumbnails\/[a-z0-9-]+\.webp$/.test(thumbnail)) {
         const image = document.createElement('img');

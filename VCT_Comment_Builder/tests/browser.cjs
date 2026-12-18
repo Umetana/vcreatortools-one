@@ -593,6 +593,44 @@ async function run() {
     await load(obs, updatedLayouts.replace('"lanes": 1', '"lanes": 6'));
     assert.match(await obs.locator('output').innerText(), /Underbar横流し/);
     assert.equal(await dump(obs), updatedLayouts);
+    // 本文を動かしても、長文は1行で省略し、同じレーンのカード間隔を保つ。
+    for (const direction of ['rtl', 'ltr']) {
+      const settings = JSON.parse(updatedLayouts);
+      const gap = 47;
+      Object.assign(settings.underbar, { direction, lanes: 1, width: 300, gap, speed: 300, scale: 125 });
+      settings.components.find(part => part.id === 'message').enabled = true;
+      Object.assign(settings, { messageMotion: 'float', messageDisplay: { mode: 'ellipsis' } });
+      await load(obs, JSON.stringify(settings));
+      await obs.evaluate(() => {
+        window.callbacks.clear();
+        const sample = document.querySelector('#sample');
+        sample.click();
+        sample.click();
+      });
+      await obs.clock.runFor(32);
+      const waiting = await obs.locator('.ticker-item[data-underbar-state="waiting"]').evaluateAll(els =>
+        els.map(el => getComputedStyle(el.querySelector('.popup-message-glyph')).animationPlayState));
+      assert.deepEqual(waiting, ['paused']);
+      await obs.clock.runFor(1800);
+      const rows = await running.evaluateAll(els => els.map(el => {
+        const card = el.querySelector('.card');
+        const message = card.querySelector('.message');
+        const glyph = message.querySelector('.popup-message-glyph');
+        const { left, right } = card.getBoundingClientRect();
+        return { left, right, width: card.offsetWidth, clipped: message.scrollWidth > message.clientWidth,
+          ellipsis: getComputedStyle(message).textOverflow, oneLine: getComputedStyle(message).whiteSpace === 'nowrap',
+          motion: getComputedStyle(glyph).animationName };
+      }).sort((a, b) => a.left - b.left));
+      assert.equal(rows.length, 2);
+      for (const row of rows) {
+        assert.equal(row.width, 300);
+        assert.ok(row.clipped && row.oneLine);
+        assert.equal(row.ellipsis, 'ellipsis');
+        assert.equal(row.motion, 'popup-message-float');
+      }
+      const distance = rows[1].left - rows[0].right;
+      assert.ok(distance >= gap - 1 && distance <= gap + 7, `${direction}: ${distance}px`);
+    }
     // 最下段に長文がいても、それより上の短文レーン同士は指定した間隔にする。
     for (const laneGap of [10, 36]) {
       const settings = JSON.parse(updatedLayouts);
@@ -1510,6 +1548,203 @@ async function run() {
     await slots.first().getByRole('button', { name: '削除', exact: true }).click();
     await mySettings.getByRole('button', { name: '削除する' }).click();
     assert.ok(await slots.first().getByRole('button', { name: '今の設定を保存' }).isEnabled());
+    // モーション表示は両入口で共通の設定を使い、重なりと退場を制御する。
+    const motionBuilder = await context.newPage();
+    await motionBuilder.goto(url('builder.html') + '?profile=fall-test');
+    await motionBuilder.locator('#layout').selectOption('motion');
+    for (const [key, value] of Object.entries({ x: 40, y: -50, spreadX: 20, spreadY: 40, speed: 400 })) {
+      await motionBuilder.locator('#motion-' + key).fill(String(value));
+      await motionBuilder.locator('#motion-' + key).blur();
+    }
+    const motionConfig = JSON.parse(await dump(motionBuilder));
+    assert.deepEqual(motionConfig.motion, { x: 40, y: -50, spreadX: 20, spreadY: 40, speed: 400 });
+
+    const motionObs = await context.newPage();
+    await motionObs.goto(url('index.html') + '?profile=fall-test');
+    await motionObs.locator('#launcher').click();
+    await motionObs.clock.install();
+    await load(motionObs, JSON.stringify(motionConfig));
+    assert.equal(await motionObs.locator('#motion-speed').inputValue(), '400');
+    const motionCards = motionObs.locator('#cards.fall > .card');
+    async function sendFall(randomValues) {
+      await motionObs.evaluate(values => {
+        const original = Math.random;
+        try {
+          Math.random = () => values.shift() ?? .5;
+          document.querySelector('#sample').click();
+        } finally { Math.random = original; }
+      }, randomValues);
+    }
+    const boxes = () => motionCards.evaluateAll(elements => elements.map(el => {
+      const rect = el.getBoundingClientRect();
+      return { center: (rect.left + rect.right) / 2, top: rect.top, bottom: rect.bottom };
+    }));
+    await sendFall([.25, .25]);
+    await sendFall([.25, .75]);
+    const beforeFall = (await boxes()).sort((a, b) => a.top - b.top);
+    assert.equal(beforeFall.length, 2);
+    assert.ok(beforeFall.every(box => Math.abs(box.center - 576) < .1 && box.bottom <= 0));
+    assert.ok(Math.abs(beforeFall[1].bottom - (-70)) < 10);
+    assert.ok(beforeFall[1].top - beforeFall[0].bottom >= 11);
+    await motionObs.clock.runFor(500);
+    const afterFall = (await boxes()).sort((a, b) => a.top - b.top);
+    assert.ok(Math.abs(afterFall[1].top - beforeFall[1].top - 200) < 20);
+    assert.equal(afterFall[1].center, beforeFall[1].center);
+    assert.ok(afterFall[1].top - afterFall[0].bottom >= 11);
+    await motionObs.clock.runFor(5000);
+    assert.equal(await motionCards.count(), 0);
+    await load(motionObs, JSON.stringify({ ...motionConfig, layout: 'vertical-stack' }));
+    assert.equal(await motionObs.locator('#cards .card').count(), 0);
+    await load(motionObs, JSON.stringify(motionConfig));
+    await sendFall([.75, .75]);
+    assert.ok(Math.abs((await boxes())[0].center - 960) < .1);
+    assert.ok(Math.abs((await boxes())[0].bottom - (-30)) < 10);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await motionObs.clock.runFor(5000);
+    assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('sway');
+    await motionBuilder.locator('#motion-swayWidth').fill('70');
+    await motionBuilder.locator('#motion-swayWidth').blur();
+    const swayConfig = JSON.parse(await dump(motionBuilder));
+    assert.equal(swayConfig.motion.fall, 'sway');
+    assert.equal(swayConfig.motion.swayWidth, 70);
+    Object.assign(swayConfig.motion, { x: 50, y: 0, spreadX: 25, spreadY: 0, speed: 200 });
+    await load(motionObs, JSON.stringify(swayConfig));
+    await sendFall([.25, .5]);
+    await sendFall([.75, .5]);
+    const initialSway = (await boxes()).sort((a, b) => a.center - b.center);
+    // 中心が480px離れていても、揺れ幅を含めると重なるので縦の間隔を取る。
+    assert.ok(initialSway[0].top - initialSway[1].bottom >= 11);
+    await motionObs.clock.runFor(750);
+    const rightSway = (await boxes()).sort((a, b) => a.center - b.center);
+    assert.ok(rightSway[0].center - initialSway[0].center > 65);
+    assert.ok(rightSway[0].top - rightSway[1].bottom >= 11);
+    await motionObs.clock.runFor(1500);
+    const leftSway = (await boxes()).sort((a, b) => a.center - b.center);
+    assert.ok(leftSway[0].center - initialSway[0].center < -65);
+    await motionObs.clock.runFor(7000);
+    assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('meteor');
+    await motionBuilder.locator('#motion-fallAngle').fill('35');
+    await motionBuilder.locator('#motion-fallAngle').blur();
+    await motionBuilder.locator('#motion-cardAngle').fill('-12');
+    await motionBuilder.locator('#motion-cardAngle').blur();
+    const meteor = JSON.parse(await dump(motionBuilder));
+    assert.equal(meteor.motion.fall, 'meteor');
+    assert.equal(meteor.motion.fallAngle, 35);
+    assert.equal(meteor.motion.cardAngle, -12);
+    for (const direction of [1, -1]) {
+      Object.assign(meteor.motion, { x: 50, y: 0, spreadX: 0, spreadY: 0, speed: 400, fallAngle: 35 * direction });
+      await load(motionObs, JSON.stringify(meteor));
+      await sendFall([.5, .5]);
+      const start = (await boxes())[0];
+      assert.ok(start.bottom <= .1);
+      assert.match(await motionCards.first().evaluate(el => el.style.transform), /rotate\(-12deg\)/);
+      await motionObs.clock.runFor(1000);
+      const end = (await boxes())[0];
+      assert.ok(Math.abs((end.center - start.center) / (end.top - start.top) - Math.tan(35 * Math.PI / 180) * direction) < .01);
+      await motionObs.clock.runFor(2700);
+      assert.equal(await motionCards.count(), 0);
+    }
+    await motionBuilder.locator('#motion-tail').check();
+    const withTail = JSON.parse(await dump(motionBuilder));
+    assert.equal(withTail.motion.tail, true);
+    Object.assign(withTail.motion, { x: 50, y: 0, spreadX: 0, spreadY: 0, speed: 400, fallAngle: 0, cardAngle: 12 });
+    await load(motionObs, JSON.stringify(withTail));
+    await sendFall([.5, .5]);
+    const tail = motionCards.locator('.meteor-tail');
+    assert.equal(await tail.count(), 1);
+    assert.equal(await tail.locator('.meteor-tail-particle').count(), 20);
+    const emitters = tail.locator('.meteor-tail-emitter');
+    const rearPositions = await emitters.evaluateAll(els => els.map(el => [el.offsetLeft, el.offsetTop]));
+    assert.ok(Math.max(...rearPositions.map(p => p[0])) - Math.min(...rearPositions.map(p => p[0])) > 100);
+    assert.equal(await tail.locator('.meteor-tail-particle').first().evaluate(el => getComputedStyle(el).animationName), 'meteor-tail-particle');
+    assert.equal(await tail.evaluate(el => getComputedStyle(el).getPropertyValue('--meteor-tail-angle').trim()), '-12deg');
+    const top = (await boxes())[0].top;
+    await motionObs.clock.runFor(Math.ceil((1080 - top) / 400 * 1000) + 75);
+    assert.equal(await tail.count(), 1);
+    await motionObs.clock.runFor(450);
+    assert.equal(await motionCards.count(), 0);
+    await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tail: false } }));
+    await sendFall([.5, .5]);
+    assert.equal(await motionCards.count(), 1);
+    assert.equal(await tail.count(), 0);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tailStyle: 'entry' } }));
+    // 同一の出現位置で連投しても、流星は待機用に上へずらさない。
+    await motionObs.evaluate(() => {
+      document.querySelector('#sample').click();
+      document.querySelector('#sample').click();
+    });
+    const overlapping = await boxes();
+    assert.equal(overlapping.length, 2);
+    assert.ok(Math.abs(overlapping[0].top - overlapping[1].top) < .1);
+    const entry = tail.first();
+    assert.equal(await entry.getAttribute('data-style'), 'entry');
+    assert.equal(await entry.locator('.meteor-tail-particle').first().evaluate(el => getComputedStyle(el).animationName), 'meteor-entry-particle');
+    const sides = await entry.locator('.meteor-tail-emitter').evaluateAll(els =>
+      els.map(el => parseFloat(el.style.getPropertyValue('--particle-side'))));
+    assert.ok(sides.some(side => side < 0) && sides.some(side => side > 0));
+    assert.ok(sides.some(side => Math.abs(side) < 50));
+    for (const tailStyle of ['rear', 'entry']) {
+      for (const [tailStrength, count] of [[25, 5], [250, 50]]) {
+        await motionObs.evaluate(() => window.callbacks.clear());
+        await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tailStyle, tailStrength } }));
+        await sendFall([.5, .5]);
+        assert.equal(await tail.locator('.meteor-tail-particle').count(), count);
+      }
+    }
+    await motionBuilder.locator('#motion-fall').selectOption('rise');
+    assert.ok(!(await motionBuilder.locator('#motion-y').isVisible()));
+    assert.equal(await motionBuilder.locator('#motion-riseY').inputValue(), '82');
+    for (const [key, value] of Object.entries({ riseY: 80, riseSpreadY: 10, riseSpeed: 300 })) {
+      await motionBuilder.locator('#motion-' + key).fill(String(value));
+      await motionBuilder.locator('#motion-' + key).blur();
+    }
+    const rise = JSON.parse(await dump(motionBuilder));
+    assert.equal(rise.motion.fall, 'rise');
+    assert.equal(rise.motion.riseSpreadY, 10);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await load(motionObs, JSON.stringify(rise));
+    assert.equal(await motionObs.locator('#motion-riseSpeed').inputValue(), '300');
+    await sendFall([.25, .25]);
+    const initialRise = (await boxes())[0];
+    assert.ok(Math.abs((initialRise.top + initialRise.bottom) / 2 - 810) < 10);
+    await motionObs.clock.runFor(750);
+    const floating = (await boxes())[0];
+    assert.ok(Math.abs(initialRise.top - floating.top - 225) < 20);
+    assert.ok(Math.abs(floating.center - initialRise.center) > 20);
+    assert.equal(await motionCards.first().evaluate(el => Number(el.style.opacity)), 1);
+    await motionObs.clock.runFor(1600);
+    const fading = await motionCards.first().evaluate(el => Number(el.style.opacity));
+    assert.ok(fading > 0 && fading < .7);
+    await motionObs.clock.runFor(1500);
+    assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('slide');
+    assert.equal(await motionBuilder.locator('#motion-slideHold').inputValue(), '1.5');
+    await motionBuilder.locator('#motion-slideHold').fill('2.5');
+    await motionBuilder.locator('#motion-slideHold').blur();
+    const slide = JSON.parse(await dump(motionBuilder));
+    assert.equal(slide.motion.slideHold, 2.5);
+    for (const direction of ['ltr', 'rtl']) {
+      Object.assign(slide.motion, { slideDirection: direction, slideX: 50, slideY: 60, slideSpreadX: 12, slideSpreadY: 10 });
+      await load(motionObs, JSON.stringify(slide));
+      await sendFall([.25, .25]);
+      await sendFall([.25, .25]);
+      const entry = await boxes();
+      assert.equal(entry.length, 2);
+      assert.ok(entry.every(box => direction === 'ltr' ? box.center < 0 : box.center > 1920));
+      await motionObs.clock.runFor(800);
+      const stop = await boxes();
+      assert.ok(stop.every(box => Math.abs(box.center - 844.8) < .5 && Math.abs((box.top + box.bottom) / 2 - 594) < .5));
+      await motionObs.clock.runFor(1700);
+      assert.deepEqual(await boxes(), stop);
+      await motionObs.clock.runFor(650);
+      const leave = await boxes();
+      assert.ok(leave.every(box => direction === 'ltr' ? box.center > stop[0].center : box.center < stop[0].center));
+      await motionObs.clock.runFor(600);
+      assert.equal(await motionCards.count(), 0);
+    }
     assert.deepEqual(errors, []);
     console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替');
   } finally { await browser.close(); }
