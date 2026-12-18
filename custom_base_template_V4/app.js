@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.3';
+  const templateVersion = '4.2.0-dev.4';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -286,8 +286,10 @@
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
     { key: 'motion', layout: 'motion', label: 'モーション表示（落下）', fields: [
       { key: 'fall', initial: 'straight', label: '落ち方',
-        options: { straight: '真下に降る', sway: '左右に揺れながら降る' } },
+        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）' } },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
+      { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
+      { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
       { key: 'x', initial: 50, label: '出現位置X（画面の%）', min: 0, max: 100 },
       { key: 'y', initial: -48, label: '出現位置Y（画面上端からのpx）', min: -1080, max: 0 },
       { key: 'spreadX', initial: 36, label: 'Xのばらつき（±%）', min: 0, max: 50 },
@@ -1396,6 +1398,7 @@
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
+        if (group.key === 'motion' && ['fallAngle', 'cardAngle'].includes(field.key)) input.disabled = config.motion?.fall !== 'meteor';
       }
     }
     get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||

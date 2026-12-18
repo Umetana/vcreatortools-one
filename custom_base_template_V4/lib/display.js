@@ -74,6 +74,7 @@
     let frame = null;
     let previousTime = null;
     let speed;
+    let slope = 0;
     const gap = 12;
     const swayPeriod = 3000;
 
@@ -84,15 +85,19 @@
     }
     function place(record, older) {
       for (const other of older) {
-        const reach = record.sway + other.sway + gap;
+        const reach = record.sway + other.sway + record.padX + other.padX + gap +
+          Math.abs(slope) * (record.height + other.height + record.padY + other.padY + gap);
         if (record.x < other.x + other.width + reach && record.x + record.width + reach > other.x) {
-          record.y = Math.min(record.y, other.y - record.height - gap);
+          record.y = Math.min(record.y, other.y - other.padY - record.height - record.padY - gap);
         }
       }
     }
     function paint(record) {
-      const x = record.x + record.sway * Math.sin(record.elapsed * 2 * Math.PI / swayPeriod);
-      record.card.style.transform = `translate(${x}px, ${record.y}px)`;
+      record.card.style.transform = `translate(${positionX(record)}px, ${record.y}px) rotate(${record.angle}deg)`;
+    }
+    function positionX(record) {
+      return record.x + slope * (record.y + record.height / 2) +
+        record.sway * Math.sin(record.elapsed * 2 * Math.PI / swayPeriod);
     }
     function tick(time) {
       frame = null;
@@ -100,11 +105,15 @@
       const distance = elapsed * speed / 1000;
       previousTime = time;
       const height = root.clientHeight;
+      const width = root.clientWidth;
       const active = [];
       for (const record of records) {
         record.y += distance;
         record.elapsed += elapsed;
-        if (record.y >= height) remove(record.id);
+        const x = positionX(record);
+        if (record.y - record.padY >= height ||
+            (slope > 0 && x - record.padX >= width) ||
+            (slope < 0 && x + record.width + record.padX <= 0)) remove(record.id);
         else {
           paint(record);
           active.push(record);
@@ -117,6 +126,12 @@
     function sync(comments, settings) {
       if (!comments.length) { reset(); return; }
       speed = settings.speed;
+      const meteor = settings.fall === 'meteor';
+      slope = meteor ? Math.tan(settings.fallAngle * Math.PI / 180) : 0;
+      const angle = meteor ? settings.cardAngle : 0;
+      const radians = angle * Math.PI / 180;
+      const cosine = Math.cos(radians);
+      const sine = Math.abs(Math.sin(radians));
       const width = root.clientWidth;
       const previous = new Map(records.map(record => [record.id, record]));
       records = [];
@@ -131,10 +146,13 @@
         const height = card.offsetHeight;
         const space = Math.max(0, width - cardWidth);
         const sway = settings.fall === 'sway' ? Math.min(settings.swayWidth, space / 2) : 0;
-        const x = limit(center - cardWidth / 2, sway, sway, space - sway);
-        const start = Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height;
+        const padX = Math.max(0, (cardWidth * cosine + height * sine - cardWidth) / 2);
+        const padY = Math.max(0, (cardWidth * sine + height * cosine - height) / 2);
+        const margin = Math.min(space / 2, sway + padX);
+        const x = limit(center - cardWidth / 2, margin, margin, space - margin);
+        const start = Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY;
         const record = { id: comment.displayOrder, card, center, x, y: old?.y ?? start,
-          width: cardWidth, height, sway, elapsed: old?.elapsed ?? 0 };
+          width: cardWidth, height, sway, angle, padX, padY, elapsed: old?.elapsed ?? 0 };
         place(record, records);
         paint(record);
         records.push(record);

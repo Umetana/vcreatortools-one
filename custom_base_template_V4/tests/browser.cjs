@@ -1623,6 +1623,28 @@ async function run() {
     assert.ok(leftSway[0].center - initialSway[0].center < -65);
     await motionObs.clock.runFor(7000);
     assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('meteor');
+    await motionBuilder.locator('#motion-fallAngle').fill('35');
+    await motionBuilder.locator('#motion-fallAngle').blur();
+    await motionBuilder.locator('#motion-cardAngle').fill('-12');
+    await motionBuilder.locator('#motion-cardAngle').blur();
+    const meteor = JSON.parse(await dump(motionBuilder));
+    assert.equal(meteor.motion.fall, 'meteor');
+    assert.equal(meteor.motion.fallAngle, 35);
+    assert.equal(meteor.motion.cardAngle, -12);
+    for (const direction of [1, -1]) {
+      Object.assign(meteor.motion, { x: 50, y: 0, spreadX: 0, spreadY: 0, speed: 400, fallAngle: 35 * direction });
+      await load(motionObs, JSON.stringify(meteor));
+      await sendFall([.5, .5]);
+      const start = (await boxes())[0];
+      assert.ok(start.bottom <= .1);
+      assert.match(await motionCards.first().evaluate(el => el.style.transform), /rotate\(-12deg\)/);
+      await motionObs.clock.runFor(1000);
+      const end = (await boxes())[0];
+      assert.ok(Math.abs((end.center - start.center) / (end.top - start.top) - Math.tan(35 * Math.PI / 180) * direction) < .01);
+      await motionObs.clock.runFor(2700);
+      assert.equal(await motionCards.count(), 0);
+    }
     assert.deepEqual(errors, []);
     console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替、落下時の間隔・退場');
   } finally { await browser.close(); }
