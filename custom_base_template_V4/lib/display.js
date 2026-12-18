@@ -77,6 +77,7 @@
     let slope = 0;
     const gap = 12;
     const swayPeriod = 3000;
+    const tailLength = 150;
 
     function reset() {
       if (frame !== null) cancelAnimationFrame(frame);
@@ -85,10 +86,9 @@
     }
     function place(record, older) {
       for (const other of older) {
-        const reach = record.sway + other.sway + record.padX + other.padX + gap +
-          Math.abs(slope) * (record.height + other.height + record.padY + other.padY + gap);
+        const reach = record.sway + other.sway + gap;
         if (record.x < other.x + other.width + reach && record.x + record.width + reach > other.x) {
-          record.y = Math.min(record.y, other.y - other.padY - record.height - record.padY - gap);
+          record.y = Math.min(record.y, other.y - record.height - gap);
         }
       }
     }
@@ -111,9 +111,9 @@
         record.y += distance;
         record.elapsed += elapsed;
         const x = positionX(record);
-        if (record.y - record.padY >= height ||
-            (slope > 0 && x - record.padX >= width) ||
-            (slope < 0 && x + record.width + record.padX <= 0)) remove(record.id);
+        if (record.y - record.padY - record.tailY >= height ||
+            (slope > 0 && x - record.padX - record.tailX >= width) ||
+            (slope < 0 && x + record.width + record.padX + record.tailX <= 0)) remove(record.id);
         else {
           paint(record);
           active.push(record);
@@ -127,8 +127,10 @@
       if (!comments.length) { reset(); return; }
       speed = settings.speed;
       const meteor = settings.fall === 'meteor';
-      slope = meteor ? Math.tan(settings.fallAngle * Math.PI / 180) : 0;
+      const fallRadians = meteor ? settings.fallAngle * Math.PI / 180 : 0;
+      slope = Math.tan(fallRadians);
       const angle = meteor ? settings.cardAngle : 0;
+      const localTailAngle = meteor ? -settings.fallAngle - angle : 0;
       const radians = angle * Math.PI / 180;
       const cosine = Math.cos(radians);
       const sine = Math.abs(Math.sin(radians));
@@ -144,6 +146,43 @@
         const center = old?.center ?? width * (settings.x + (seed.x * 2 - 1) * settings.spreadX) / 100;
         const cardWidth = card.offsetWidth;
         const height = card.offsetHeight;
+        const tail = card.querySelector('.meteor-tail');
+        let tailX = 0;
+        let tailY = 0;
+        if (tail) {
+          const radians = localTailAngle * Math.PI / 180;
+          const dx = Math.sin(radians);
+          const dy = -Math.cos(radians);
+          const halfAcross = (Math.abs(dy) * cardWidth + Math.abs(dx) * height) / 2;
+          const halfAlong = (Math.abs(dx) * cardWidth + Math.abs(dy) * height) / 2;
+          const entry = tail.dataset.style === 'entry';
+          const travel = entry ? 2 * halfAlong + tailLength : tailLength;
+          const sideReach = entry ? halfAcross + 26 : 16;
+          tail.style.setProperty('--meteor-tail-angle', localTailAngle + 'deg');
+          tail.style.setProperty('--meteor-tail-length', travel + 'px');
+          const emitters = [...tail.children];
+          for (const [i, emitter] of emitters.entries()) {
+            // 枠の交点が求まる範囲に起点を散らし、先端側か後端側に配置する。
+            const spread = (2 * i / (emitters.length - 1) - 1) * halfAcross * (entry ? .34 : .75);
+            const ox = -dy * spread;
+            const oy = dx * spread;
+            const direction = entry ? -1 : 1;
+            const vx = dx * direction;
+            const vy = dy * direction;
+            const tx = Math.abs(vx) < .0001 ? Infinity : (Math.sign(vx) * cardWidth / 2 - ox) / vx;
+            const ty = Math.abs(vy) < .0001 ? Infinity : (Math.sign(vy) * height / 2 - oy) / vy;
+            const edge = Math.min(tx, ty);
+            emitter.style.left = cardWidth / 2 + ox + edge * vx + 'px';
+            emitter.style.top = height / 2 + oy + edge * vy + 'px';
+            if (entry) {
+              const acrossFace = i % 4 === 0;
+              const drift = acrossFace ? halfAcross * .22 : halfAcross + 12 + i % 5 * 3;
+              emitter.style.setProperty('--particle-side', Math.sign(spread) * drift + 'px');
+            }
+          }
+          tailX = travel * Math.abs(Math.sin(fallRadians)) + sideReach;
+          tailY = travel * Math.cos(fallRadians) + sideReach;
+        }
         const space = Math.max(0, width - cardWidth);
         const sway = settings.fall === 'sway' ? Math.min(settings.swayWidth, space / 2) : 0;
         const padX = Math.max(0, (cardWidth * cosine + height * sine - cardWidth) / 2);
@@ -152,8 +191,8 @@
         const x = limit(center - cardWidth / 2, margin, margin, space - margin);
         const start = Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY;
         const record = { id: comment.displayOrder, card, center, x, y: old?.y ?? start,
-          width: cardWidth, height, sway, angle, padX, padY, elapsed: old?.elapsed ?? 0 };
-        place(record, records);
+          width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
+        if (!meteor) place(record, records);
         paint(record);
         records.push(record);
       }

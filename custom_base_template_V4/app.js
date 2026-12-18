@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.4';
+  const templateVersion = '4.2.0-dev.6';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -290,6 +290,10 @@
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
+      { key: 'tail', initial: false, label: '流星に光の尾を付ける', checkbox: true },
+      { key: 'tailStyle', initial: 'rear', label: '光の粒の出方',
+        options: { rear: '後端から広がる', entry: '先端から両脇に流れる（大気圏突入）' } },
+      { key: 'tailStrength', initial: 100, label: '光の粒の量（%）', min: 25, max: 250 },
       { key: 'x', initial: 50, label: '出現位置X（画面の%）', min: 0, max: 100 },
       { key: 'y', initial: -48, label: '出現位置Y（画面上端からのpx）', min: -1080, max: 0 },
       { key: 'spreadX', initial: 36, label: 'Xのばらつき（±%）', min: 0, max: 50 },
@@ -621,6 +625,26 @@
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
+    if (!placed && config.layout === 'motion' && config.motion?.fall === 'meteor' && config.motion.tail) {
+      const tail = document.createElement('span');
+      tail.className = 'meteor-tail';
+      tail.dataset.style = config.motion.tailStyle ?? 'rear';
+      tail.setAttribute('aria-hidden', 'true');
+      const particleCount = Math.round(20 * (config.motion.tailStrength ?? 100) / 100);
+      for (let i = 0; i < particleCount; i++) {
+        const emitter = document.createElement('span');
+        emitter.className = 'meteor-tail-emitter';
+        const particle = document.createElement('span');
+        particle.className = 'meteor-tail-particle';
+        particle.style.setProperty('--particle-drift', ((i * 7) % 29 - 14) + 'px');
+        particle.style.setProperty('--particle-size', (3 + i % 3) + 'px');
+        particle.style.animationDuration = (410 + (i % 4) * 70) + 'ms';
+        particle.style.animationDelay = -(i * 57) + 'ms';
+        emitter.append(particle);
+        tail.append(emitter);
+      }
+      card.append(tail);
+    }
     const pool = config.cardStyle?.images;
     if (pool?.length) {
       // コメントの初回描画で選び、再描画を挟んでも保持する。
@@ -1398,7 +1422,10 @@
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
-        if (group.key === 'motion' && ['fallAngle', 'cardAngle'].includes(field.key)) input.disabled = config.motion?.fall !== 'meteor';
+        if (group.key === 'motion' && ['fallAngle', 'cardAngle', 'tail', 'tailStyle', 'tailStrength'].includes(field.key)) {
+          input.disabled = config.motion?.fall !== 'meteor' ||
+            (['tailStyle', 'tailStrength'].includes(field.key) && !config.motion.tail);
+        }
       }
     }
     get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||

@@ -1645,6 +1645,54 @@ async function run() {
       await motionObs.clock.runFor(2700);
       assert.equal(await motionCards.count(), 0);
     }
+    await motionBuilder.locator('#motion-tail').check();
+    const withTail = JSON.parse(await dump(motionBuilder));
+    assert.equal(withTail.motion.tail, true);
+    Object.assign(withTail.motion, { x: 50, y: 0, spreadX: 0, spreadY: 0, speed: 400, fallAngle: 0, cardAngle: 12 });
+    await load(motionObs, JSON.stringify(withTail));
+    await sendFall([.5, .5]);
+    const tail = motionCards.locator('.meteor-tail');
+    assert.equal(await tail.count(), 1);
+    assert.equal(await tail.locator('.meteor-tail-particle').count(), 20);
+    const emitters = tail.locator('.meteor-tail-emitter');
+    const rearPositions = await emitters.evaluateAll(els => els.map(el => [el.offsetLeft, el.offsetTop]));
+    assert.ok(Math.max(...rearPositions.map(p => p[0])) - Math.min(...rearPositions.map(p => p[0])) > 100);
+    assert.equal(await tail.locator('.meteor-tail-particle').first().evaluate(el => getComputedStyle(el).animationName), 'meteor-tail-particle');
+    assert.equal(await tail.evaluate(el => getComputedStyle(el).getPropertyValue('--meteor-tail-angle').trim()), '-12deg');
+    const top = (await boxes())[0].top;
+    await motionObs.clock.runFor(Math.ceil((1080 - top) / 400 * 1000) + 75);
+    assert.equal(await tail.count(), 1);
+    await motionObs.clock.runFor(450);
+    assert.equal(await motionCards.count(), 0);
+    await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tail: false } }));
+    await sendFall([.5, .5]);
+    assert.equal(await motionCards.count(), 1);
+    assert.equal(await tail.count(), 0);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tailStyle: 'entry' } }));
+    // 同一の出現位置で連投しても、流星は待機用に上へずらさない。
+    await motionObs.evaluate(() => {
+      document.querySelector('#sample').click();
+      document.querySelector('#sample').click();
+    });
+    const overlapping = await boxes();
+    assert.equal(overlapping.length, 2);
+    assert.ok(Math.abs(overlapping[0].top - overlapping[1].top) < .1);
+    const entry = tail.first();
+    assert.equal(await entry.getAttribute('data-style'), 'entry');
+    assert.equal(await entry.locator('.meteor-tail-particle').first().evaluate(el => getComputedStyle(el).animationName), 'meteor-entry-particle');
+    const sides = await entry.locator('.meteor-tail-emitter').evaluateAll(els =>
+      els.map(el => parseFloat(el.style.getPropertyValue('--particle-side'))));
+    assert.ok(sides.some(side => side < 0) && sides.some(side => side > 0));
+    assert.ok(sides.some(side => Math.abs(side) < 50));
+    for (const tailStyle of ['rear', 'entry']) {
+      for (const [tailStrength, count] of [[25, 5], [250, 50]]) {
+        await motionObs.evaluate(() => window.callbacks.clear());
+        await load(motionObs, JSON.stringify({ ...withTail, motion: { ...withTail.motion, tailStyle, tailStrength } }));
+        await sendFall([.5, .5]);
+        assert.equal(await tail.locator('.meteor-tail-particle').count(), count);
+      }
+    }
     assert.deepEqual(errors, []);
     console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替、落下時の間隔・退場');
   } finally { await browser.close(); }
