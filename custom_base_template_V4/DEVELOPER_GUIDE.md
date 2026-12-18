@@ -47,6 +47,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 ## 設定スキーマと互換性
 
+モーション表示は `layout: "motion"` と任意の `motion` 設定（`x`、`y`、`spreadX`、`spreadY`、`speed`、`fall`、`swayWidth`）を使う。`fall` の既定値は `straight` で、`sway` の場合のみ左右に揺れる。`display.js` の `createFall` が揺れ幅を含む範囲で間隔を決め、表示中のカードをまとめて更新する。下端を過ぎたカードは共通の削除処理へ渡す。コメント消去や表示方式の切替で更新を解除する。
+
 共通の本文演出は `messageMotion`（`none`、`sway`、`float`、`shake`）と `messageTilt`（整数1〜8度）で指定する。共通の `messageMotion` を省略した設定では、ポップアップに限り旧設定の `popup.messageMotion` と `popup.messageTilt` を使う。Underbarの待機カードでは本文のアニメーションを一時停止する。移動やカード間隔の計算は外側のカード寸法を使う。
 
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。

@@ -1547,8 +1547,84 @@ async function run() {
     await slots.first().getByRole('button', { name: '削除', exact: true }).click();
     await mySettings.getByRole('button', { name: '削除する' }).click();
     assert.ok(await slots.first().getByRole('button', { name: '今の設定を保存' }).isEnabled());
+    // モーション表示は両入口で共通の設定を使い、重なりと退場を制御する。
+    const motionBuilder = await context.newPage();
+    await motionBuilder.goto(url('builder.html') + '?profile=fall-test');
+    await motionBuilder.locator('#layout').selectOption('motion');
+    for (const [key, value] of Object.entries({ x: 40, y: -50, spreadX: 20, spreadY: 40, speed: 400 })) {
+      await motionBuilder.locator('#motion-' + key).fill(String(value));
+      await motionBuilder.locator('#motion-' + key).blur();
+    }
+    const motionConfig = JSON.parse(await dump(motionBuilder));
+    assert.deepEqual(motionConfig.motion, { x: 40, y: -50, spreadX: 20, spreadY: 40, speed: 400 });
+
+    const motionObs = await context.newPage();
+    await motionObs.goto(url('index.html') + '?profile=fall-test');
+    await motionObs.locator('#launcher').click();
+    await motionObs.clock.install();
+    await load(motionObs, JSON.stringify(motionConfig));
+    assert.equal(await motionObs.locator('#motion-speed').inputValue(), '400');
+    const motionCards = motionObs.locator('#cards.fall > .card');
+    async function sendFall(randomValues) {
+      await motionObs.evaluate(values => {
+        const original = Math.random;
+        try {
+          Math.random = () => values.shift() ?? .5;
+          document.querySelector('#sample').click();
+        } finally { Math.random = original; }
+      }, randomValues);
+    }
+    const boxes = () => motionCards.evaluateAll(elements => elements.map(el => {
+      const rect = el.getBoundingClientRect();
+      return { center: (rect.left + rect.right) / 2, top: rect.top, bottom: rect.bottom };
+    }));
+    await sendFall([.25, .25]);
+    await sendFall([.25, .75]);
+    const beforeFall = (await boxes()).sort((a, b) => a.top - b.top);
+    assert.equal(beforeFall.length, 2);
+    assert.ok(beforeFall.every(box => Math.abs(box.center - 576) < .1 && box.bottom <= 0));
+    assert.ok(Math.abs(beforeFall[1].bottom - (-70)) < 10);
+    assert.ok(beforeFall[1].top - beforeFall[0].bottom >= 11);
+    await motionObs.clock.runFor(500);
+    const afterFall = (await boxes()).sort((a, b) => a.top - b.top);
+    assert.ok(Math.abs(afterFall[1].top - beforeFall[1].top - 200) < 20);
+    assert.equal(afterFall[1].center, beforeFall[1].center);
+    assert.ok(afterFall[1].top - afterFall[0].bottom >= 11);
+    await motionObs.clock.runFor(5000);
+    assert.equal(await motionCards.count(), 0);
+    await load(motionObs, JSON.stringify({ ...motionConfig, layout: 'vertical-stack' }));
+    assert.equal(await motionObs.locator('#cards .card').count(), 0);
+    await load(motionObs, JSON.stringify(motionConfig));
+    await sendFall([.75, .75]);
+    assert.ok(Math.abs((await boxes())[0].center - 960) < .1);
+    assert.ok(Math.abs((await boxes())[0].bottom - (-30)) < 10);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await motionObs.clock.runFor(5000);
+    assert.equal(await motionCards.count(), 0);
+    await motionBuilder.locator('#motion-fall').selectOption('sway');
+    await motionBuilder.locator('#motion-swayWidth').fill('70');
+    await motionBuilder.locator('#motion-swayWidth').blur();
+    const swayConfig = JSON.parse(await dump(motionBuilder));
+    assert.equal(swayConfig.motion.fall, 'sway');
+    assert.equal(swayConfig.motion.swayWidth, 70);
+    Object.assign(swayConfig.motion, { x: 50, y: 0, spreadX: 25, spreadY: 0, speed: 200 });
+    await load(motionObs, JSON.stringify(swayConfig));
+    await sendFall([.25, .5]);
+    await sendFall([.75, .5]);
+    const initialSway = (await boxes()).sort((a, b) => a.center - b.center);
+    // 中心が480px離れていても、揺れ幅を含めると重なるので縦の間隔を取る。
+    assert.ok(initialSway[0].top - initialSway[1].bottom >= 11);
+    await motionObs.clock.runFor(750);
+    const rightSway = (await boxes()).sort((a, b) => a.center - b.center);
+    assert.ok(rightSway[0].center - initialSway[0].center > 65);
+    assert.ok(rightSway[0].top - rightSway[1].bottom >= 11);
+    await motionObs.clock.runFor(1500);
+    const leftSway = (await boxes()).sort((a, b) => a.center - b.center);
+    assert.ok(leftSway[0].center - initialSway[0].center < -65);
+    await motionObs.clock.runFor(7000);
+    assert.equal(await motionCards.count(), 0);
     assert.deepEqual(errors, []);
-    console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替');
+    console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替、落下時の間隔・退場');
   } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

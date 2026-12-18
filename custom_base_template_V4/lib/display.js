@@ -3,7 +3,10 @@
   'use strict';
   const limit = (v, fallback, min, max) => Math.min(max, Math.max(min, Number.isFinite(Number(v)) ? Number(v) : fallback));
   const popup = c => c.DISPLAY_MODE === 'popup';
-  const capacity = c => popup(c) ? Math.round(limit(c.POPUP_MAX_ITEMS, 12, 1, 50)) : Math.max(1, Number(c.MAX_ITEMS) || 10);
+  const capacity = c => {
+    if (c.DISPLAY_MODE === 'motion') return 24;
+    return popup(c) ? Math.round(limit(c.POPUP_MAX_ITEMS, 12, 1, 50)) : Math.max(1, Number(c.MAX_ITEMS) || 10);
+  };
   const duration = c => popup(c) ? limit(c.POPUP_DURATION, 6, 1, 30) * 1000 : Math.max(0, Number(c.AUTO_HIDE_MS) || 0);
   const createSeed = () => ({ x: Math.random(), y: Math.random() });
   const style = (comment, c) => {
@@ -65,6 +68,80 @@
       reset() { resize.disconnect(); },
       update
     };
+  }
+  function createFall(root, remove) {
+    let records = [];
+    let frame = null;
+    let previousTime = null;
+    let speed;
+    const gap = 12;
+    const swayPeriod = 3000;
+
+    function reset() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      records = [];
+      frame = previousTime = null;
+    }
+    function place(record, older) {
+      for (const other of older) {
+        const reach = record.sway + other.sway + gap;
+        if (record.x < other.x + other.width + reach && record.x + record.width + reach > other.x) {
+          record.y = Math.min(record.y, other.y - record.height - gap);
+        }
+      }
+    }
+    function paint(record) {
+      const x = record.x + record.sway * Math.sin(record.elapsed * 2 * Math.PI / swayPeriod);
+      record.card.style.transform = `translate(${x}px, ${record.y}px)`;
+    }
+    function tick(time) {
+      frame = null;
+      const elapsed = previousTime === null ? 0 : time - previousTime;
+      const distance = elapsed * speed / 1000;
+      previousTime = time;
+      const height = root.clientHeight;
+      const active = [];
+      for (const record of records) {
+        record.y += distance;
+        record.elapsed += elapsed;
+        if (record.y >= height) remove(record.id);
+        else {
+          paint(record);
+          active.push(record);
+        }
+      }
+      records = active;
+      if (records.length) frame = requestAnimationFrame(tick);
+      else previousTime = null;
+    }
+    function sync(comments, settings) {
+      if (!comments.length) { reset(); return; }
+      speed = settings.speed;
+      const width = root.clientWidth;
+      const previous = new Map(records.map(record => [record.id, record]));
+      records = [];
+      // 先着順に配置し、横幅が重なるカードは先着カードの上で間隔を空ける。
+      for (let i = comments.length - 1; i >= 0; i--) {
+        const comment = comments[i];
+        const card = root.children[i];
+        const old = previous.get(comment.displayOrder);
+        const seed = comment.popupSeed;
+        const center = old?.center ?? width * (settings.x + (seed.x * 2 - 1) * settings.spreadX) / 100;
+        const cardWidth = card.offsetWidth;
+        const height = card.offsetHeight;
+        const space = Math.max(0, width - cardWidth);
+        const sway = settings.fall === 'sway' ? Math.min(settings.swayWidth, space / 2) : 0;
+        const x = limit(center - cardWidth / 2, sway, sway, space - sway);
+        const start = Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height;
+        const record = { id: comment.displayOrder, card, center, x, y: old?.y ?? start,
+          width: cardWidth, height, sway, elapsed: old?.elapsed ?? 0 };
+        place(record, records);
+        paint(record);
+        records.push(record);
+      }
+      if (frame === null) frame = requestAnimationFrame(tick);
+    }
+    return { sync, reset };
   }
   function createMessageScroller(root) {
     const pause = 750;
@@ -131,5 +208,5 @@
     }
     return { observe, remove, clear };
   }
-  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createStackFit, createMessageScroller });
+  window.VCT_DISPLAY = Object.freeze({ popup, capacity, duration, createSeed, style, createLifetime, createStackFit, createFall, createMessageScroller });
 })();

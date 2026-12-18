@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.1';
+  const templateVersion = '4.2.0-dev.3';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -283,7 +283,17 @@
   const layoutOptions = [
     { key: 'stack', layout: 'vertical-stack', label: '縦積み', fields: stackFields },
     { key: 'popup', layout: 'popup', label: 'ポップアップ', fields: popupFields },
-    { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields }
+    { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
+    { key: 'motion', layout: 'motion', label: 'モーション表示（落下）', fields: [
+      { key: 'fall', initial: 'straight', label: '落ち方',
+        options: { straight: '真下に降る', sway: '左右に揺れながら降る' } },
+      { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
+      { key: 'x', initial: 50, label: '出現位置X（画面の%）', min: 0, max: 100 },
+      { key: 'y', initial: -48, label: '出現位置Y（画面上端からのpx）', min: -1080, max: 0 },
+      { key: 'spreadX', initial: 36, label: 'Xのばらつき（±%）', min: 0, max: 50 },
+      { key: 'spreadY', initial: 32, label: 'Yのばらつき（±px）', min: 0, max: 540 },
+      { key: 'speed', initial: 200, label: '落下速度（px/秒）', min: 40, max: 900 }
+    ] }
   ];
   function layoutValues(group, fields) {
     return Object.fromEntries(fields.map(field => [field.key, config[group]?.[field.key] ?? field.initial]));
@@ -385,6 +395,12 @@
     }
   }
   const lifetime = display.createLifetime(removeItem);
+  const fall = display.createFall(cards, removeItem);
+  const motionFields = layoutOptions.find(group => group.key === 'motion').fields;
+  function syncFall() {
+    fall.sync(items, layoutValues('motion', motionFields));
+  }
+  window.addEventListener('pagehide', fall.reset);
   const ticker = window.VCT_UNDERBAR.create(removeItem, {
     now: () => performance.now(), frame: fn => requestAnimationFrame(fn),
     cancel: id => cancelAnimationFrame(id), width: () => cards.clientWidth
@@ -406,7 +422,7 @@
     let value;
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
-    if (!['vertical-stack', 'popup', 'underbar'].includes(value.layout)) throw Error('未対応の表示方式です。');
+    if (!layoutOptions.some(group => group.layout === value.layout)) throw Error('未対応の表示方式です。');
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
         && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
       throw Error('未対応の設定項目があります。');
@@ -730,12 +746,15 @@
     const settings = displaySettings();
     const popup = display.popup(settings);
     const underbar = config.layout === 'underbar';
+    const falling = config.layout === 'motion';
     const wasUnderbar = cards.classList.contains('underbar');
-    const full = underbar || (popup && settings.POPUP_PLACEMENT === 'random');
+    const full = falling || underbar || (popup && settings.POPUP_PLACEMENT === 'random');
+    if (!falling) fall.reset();
     const stack = layoutValues('stack', stackFields);
     cards.classList.toggle('stack-up', config.layout === 'vertical-stack' && stack.direction === 'up');
     cards.style.setProperty('--stack-gap', stack.gap + 'px');
     cards.classList.toggle('underbar', underbar);
+    cards.classList.toggle('fall', falling);
     cards.classList.toggle('popup', popup);
     cards.classList.toggle('full', full);
     const p = full ? null : config.placement;
@@ -792,6 +811,11 @@
     items.splice(display.capacity(settings));
     cards.replaceChildren(...items.map(item => renderCard(item)));
     Array.from(cards.children).forEach(observeMessage);
+    if (falling) {
+      lifetime.clear();
+      syncFall();
+      return;
+    }
     if (config.layout === 'vertical-stack' && stack.fit) stackFit.start();
     lifetime.sync(items, settings);
   }
@@ -815,7 +839,8 @@
         if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.remove(discarded);
       }
       if (config.layout === 'vertical-stack' && config.stack?.fit) stackFit.add(card);
-      lifetime.sync(items, settings);
+      if (config.layout === 'motion') syncFall();
+      else lifetime.sync(items, settings);
     }
     if (canTrigger && item.event?.isSupport) {
       if (config.rain?.enabled) screen.play({ kind: 'emoji-rain', ...rainSettings() });
@@ -841,7 +866,7 @@
   panel.hidden = !builder;
   panel.innerHTML = `<h2>${builder ? 'コメントの編集' : 'コメント表示設定'}</h2>
     <div class="groups"><fieldset><legend>デザイン</legend>
-    <label>表示方式 <select id="layout"><option value="vertical-stack">縦積み</option><option value="popup">ポップアップ</option><option value="underbar">Underbar（横流し）</option></select></label>
+    <label>表示方式 <select id="layout"><option value="vertical-stack">縦積み</option><option value="popup">ポップアップ</option><option value="underbar">Underbar（横流し）</option><option value="motion">モーション表示</option></select></label>
     <label><input type="checkbox" id="category-colors"> コメント種別で色分け</label>
     <label><input type="checkbox" id="member-comment-color"> メンバーの通常投稿を色分け</label>
     <details class="lighting-options"><summary>コメント種別の配色</summary>
@@ -925,6 +950,7 @@
           : `<input id="${id}" type="number" min="${field.min}" max="${field.max}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
       }).join('')}</div>${group.key === 'stack'
         ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
+        : group.key === 'motion' ? '<p>Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。</p>'
         : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>`}</fieldset>`).join('')}
     <fieldset id="placement"><legend>コメント欄の配置</legend><div class="positions">${placementFields.map(f =>
       `<label>${f.label}<input id="pos-${f.key}" type="number" min="${f.min}" max="${f.max}" step="${f.key === 'scale' ? 'any' : 1}"></label>`
@@ -1369,9 +1395,11 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
+        if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
       }
     }
-    get('#placement').disabled = config.layout === 'underbar' || (config.layout === 'popup' && popup.position === 'random');
+    get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||
+      (config.layout === 'popup' && popup.position === 'random');
     get('#category-colors').checked = !!config.categoryColors;
     get('#member-comment-color').checked = !!config.memberCommentColor;
     for (const key of ['showBadges', 'showUserFlags']) get('#' + key).checked = config[key] !== false;
@@ -1745,6 +1773,7 @@
       <button type="button" data-layout-filter="all" aria-pressed="true">すべて</button>
       <button type="button" data-layout-filter="vertical-stack" aria-pressed="false">縦積み</button>
       <button type="button" data-layout-filter="popup" aria-pressed="false">ポップアップ</button>
+      <button type="button" data-layout-filter="motion" aria-pressed="false">モーション表示</button>
       <button type="button" data-layout-filter="underbar" aria-pressed="false">Underbar</button>
     </div>
     ${builder ? '<div id="preset-list"></div>' : ''}
@@ -1812,7 +1841,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.presetId = id;
-      if (['vertical-stack', 'popup', 'underbar'].includes(layout)) button.dataset.layout = layout;
+      if (layoutOptions.some(group => group.layout === layout)) button.dataset.layout = layout;
       button.innerHTML = '<span class="preset-example" aria-hidden="true"><span></span><span></span><span></span></span><strong></strong><span></span>';
       if (typeof thumbnail === 'string' && /^thumbnails\/[a-z0-9-]+\.webp$/.test(thumbnail)) {
         const image = document.createElement('img');
