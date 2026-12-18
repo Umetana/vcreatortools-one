@@ -1693,6 +1693,32 @@ async function run() {
         assert.equal(await tail.locator('.meteor-tail-particle').count(), count);
       }
     }
+    await motionBuilder.locator('#motion-fall').selectOption('rise');
+    assert.ok(!(await motionBuilder.locator('#motion-y').isVisible()));
+    assert.equal(await motionBuilder.locator('#motion-riseY').inputValue(), '82');
+    for (const [key, value] of Object.entries({ riseY: 80, riseSpreadY: 10, riseSpeed: 300 })) {
+      await motionBuilder.locator('#motion-' + key).fill(String(value));
+      await motionBuilder.locator('#motion-' + key).blur();
+    }
+    const rise = JSON.parse(await dump(motionBuilder));
+    assert.equal(rise.motion.fall, 'rise');
+    assert.equal(rise.motion.riseSpreadY, 10);
+    await motionObs.evaluate(() => window.callbacks.clear());
+    await load(motionObs, JSON.stringify(rise));
+    assert.equal(await motionObs.locator('#motion-riseSpeed').inputValue(), '300');
+    await sendFall([.25, .25]);
+    const initialRise = (await boxes())[0];
+    assert.ok(Math.abs((initialRise.top + initialRise.bottom) / 2 - 810) < 10);
+    await motionObs.clock.runFor(750);
+    const floating = (await boxes())[0];
+    assert.ok(Math.abs(initialRise.top - floating.top - 225) < 20);
+    assert.ok(Math.abs(floating.center - initialRise.center) > 20);
+    assert.equal(await motionCards.first().evaluate(el => Number(el.style.opacity)), 1);
+    await motionObs.clock.runFor(1600);
+    const fading = await motionCards.first().evaluate(el => Number(el.style.opacity));
+    assert.ok(fading > 0 && fading < .7);
+    await motionObs.clock.runFor(1500);
+    assert.equal(await motionCards.count(), 0);
     assert.deepEqual(errors, []);
     console.log('成功：設定往復・保存、表示・演出、配置枠ドラッグ、受信分類、Underbarの間隔・退場・切替、落下時の間隔・退場');
   } finally { await browser.close(); }

@@ -75,6 +75,7 @@
     let previousTime = null;
     let speed;
     let slope = 0;
+    let rising = false;
     const gap = 12;
     const swayPeriod = 3000;
     const tailLength = 150;
@@ -94,6 +95,10 @@
     }
     function paint(record) {
       record.card.style.transform = `translate(${positionX(record)}px, ${record.y}px) rotate(${record.angle}deg)`;
+      if (rising) {
+        const progress = (record.start - record.y) / Math.max(1, record.start + record.height);
+        record.card.style.opacity = String(limit((1 - progress) / .4, 1, 0, 1));
+      }
     }
     function positionX(record) {
       return record.x + slope * (record.y + record.height / 2) +
@@ -102,7 +107,7 @@
     function tick(time) {
       frame = null;
       const elapsed = previousTime === null ? 0 : time - previousTime;
-      const distance = elapsed * speed / 1000;
+      const distance = elapsed * speed / 1000 * (rising ? -1 : 1);
       previousTime = time;
       const height = root.clientHeight;
       const width = root.clientWidth;
@@ -111,9 +116,10 @@
         record.y += distance;
         record.elapsed += elapsed;
         const x = positionX(record);
-        if (record.y - record.padY - record.tailY >= height ||
-            (slope > 0 && x - record.padX - record.tailX >= width) ||
-            (slope < 0 && x + record.width + record.padX + record.tailX <= 0)) remove(record.id);
+        const outside = rising ? record.y + record.height <= 0 : record.y - record.padY - record.tailY >= height ||
+          (slope > 0 && x - record.padX - record.tailX >= width) ||
+          (slope < 0 && x + record.width + record.padX + record.tailX <= 0);
+        if (outside) remove(record.id);
         else {
           paint(record);
           active.push(record);
@@ -125,7 +131,10 @@
     }
     function sync(comments, settings) {
       if (!comments.length) { reset(); return; }
-      speed = settings.speed;
+      const nextRising = settings.fall === 'rise';
+      if (rising !== nextRising) reset();
+      rising = nextRising;
+      speed = rising ? settings.riseSpeed : settings.speed;
       const meteor = settings.fall === 'meteor';
       const fallRadians = meteor ? settings.fallAngle * Math.PI / 180 : 0;
       slope = Math.tan(fallRadians);
@@ -135,6 +144,7 @@
       const cosine = Math.cos(radians);
       const sine = Math.abs(Math.sin(radians));
       const width = root.clientWidth;
+      const viewportHeight = root.clientHeight;
       const previous = new Map(records.map(record => [record.id, record]));
       records = [];
       // 先着順に配置し、横幅が重なるカードは先着カードの上で間隔を空ける。
@@ -184,15 +194,18 @@
           tailY = travel * Math.cos(fallRadians) + sideReach;
         }
         const space = Math.max(0, width - cardWidth);
-        const sway = settings.fall === 'sway' ? Math.min(settings.swayWidth, space / 2) : 0;
+        const sway = settings.fall === 'sway' || rising ? Math.min(rising ? 30 : settings.swayWidth, space / 2) : 0;
         const padX = Math.max(0, (cardWidth * cosine + height * sine - cardWidth) / 2);
         const padY = Math.max(0, (cardWidth * sine + height * cosine - height) / 2);
         const margin = Math.min(space / 2, sway + padX);
         const x = limit(center - cardWidth / 2, margin, margin, space - margin);
-        const start = Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY;
-        const record = { id: comment.displayOrder, card, center, x, y: old?.y ?? start,
+        const start = old?.start ?? (rising
+          ? limit(viewportHeight * (settings.riseY + (seed.y * 2 - 1) * settings.riseSpreadY) / 100 - height / 2,
+            0, 0, Math.max(0, viewportHeight - height))
+          : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
+        const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
           width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
-        if (!meteor) place(record, records);
+        if (!meteor && !rising) place(record, records);
         paint(record);
         records.push(record);
       }

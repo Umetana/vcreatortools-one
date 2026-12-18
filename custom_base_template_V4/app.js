@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.6';
+  const templateVersion = '4.2.0-dev.7';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -284,9 +284,9 @@
     { key: 'stack', layout: 'vertical-stack', label: '縦積み', fields: stackFields },
     { key: 'popup', layout: 'popup', label: 'ポップアップ', fields: popupFields },
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
-    { key: 'motion', layout: 'motion', label: 'モーション表示（落下）', fields: [
-      { key: 'fall', initial: 'straight', label: '落ち方',
-        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）' } },
+    { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
+      { key: 'fall', initial: 'straight', label: 'カードの動き',
+        options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）', rise: '下からふわっと浮く' } },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -298,7 +298,10 @@
       { key: 'y', initial: -48, label: '出現位置Y（画面上端からのpx）', min: -1080, max: 0 },
       { key: 'spreadX', initial: 36, label: 'Xのばらつき（±%）', min: 0, max: 50 },
       { key: 'spreadY', initial: 32, label: 'Yのばらつき（±px）', min: 0, max: 540 },
-      { key: 'speed', initial: 200, label: '落下速度（px/秒）', min: 40, max: 900 }
+      { key: 'speed', initial: 200, label: '落下速度（px/秒）', min: 40, max: 900 },
+      { key: 'riseY', initial: 82, label: '浮上する出現位置Y（画面の%）', min: 0, max: 100, riseOnly: true },
+      { key: 'riseSpreadY', initial: 8, label: '浮上するYのばらつき（±%）', min: 0, max: 50, riseOnly: true },
+      { key: 'riseSpeed', initial: 120, label: '浮上速度（px/秒）', min: 40, max: 900, riseOnly: true }
     ] }
   ];
   function layoutValues(group, fields) {
@@ -976,7 +979,7 @@
           : `<input id="${id}" type="number" min="${field.min}" max="${field.max}"${field.optional ? ' placeholder="未指定" aria-describedby="stack-inset-hint"' : ''}>`}</label>`;
       }).join('')}</div>${group.key === 'stack'
         ? '<p id="stack-inset-hint">上下の%を両方空欄にすると、コメント欄の上下の余白（px）を使います。</p>'
-        : group.key === 'motion' ? '<p>Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。</p>'
+        : group.key === 'motion' ? '<p id="motion-y-hint"></p>'
         : `<label><input id="edit-${group.key}" type="checkbox"> ${builder ? 'プレビューで配置を編集' : 'マウスで配置を編集'}</label>`}</fieldset>`).join('')}
     <fieldset id="placement"><legend>コメント欄の配置</legend><div class="positions">${placementFields.map(f =>
       `<label>${f.label}<input id="pos-${f.key}" type="number" min="${f.min}" max="${f.max}" step="${f.key === 'scale' ? 'any' : 1}"></label>`
@@ -1422,12 +1425,21 @@
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
+        if (group.key === 'motion') {
+          const rising = config.motion?.fall === 'rise';
+          if (field.riseOnly || ['y', 'spreadY', 'speed'].includes(field.key)) {
+            input.closest('label').hidden = field.riseOnly ? !rising : rising;
+          }
+        }
         if (group.key === 'motion' && ['fallAngle', 'cardAngle', 'tail', 'tailStyle', 'tailStrength'].includes(field.key)) {
           input.disabled = config.motion?.fall !== 'meteor' ||
             (['tailStyle', 'tailStrength'].includes(field.key) && !config.motion.tail);
         }
       }
     }
+    get('#motion-y-hint').textContent = config.motion?.fall === 'rise'
+      ? '浮上位置Yは画面上端を0%としたカード中心の位置です。'
+      : '落下位置Yは画面上端に対するカード下端の位置です。0でもカード全体が画面外から入ります。';
     get('#placement').disabled = config.layout === 'motion' || config.layout === 'underbar' ||
       (config.layout === 'popup' && popup.position === 'random');
     get('#category-colors').checked = !!config.categoryColors;

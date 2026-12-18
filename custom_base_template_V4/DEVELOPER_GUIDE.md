@@ -51,6 +51,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 `fall: "meteor"` の場合は `fallAngle`（真下基準の−50〜50度）と `cardAngle`（−30〜30度）を使う。流星の重なりは許容し、回転後の外寸は開始位置と退場の判定に使う。`tail: true` のときは `tailStyle` で後端の `rear`（省略時の値）と先端の `entry` を選ぶ。`tailStrength` は粒の量を25〜250%で指定する。退場判定は粒子の軌跡も含める。
 
+`fall: "rise"` は共通の `x` と `spreadX` に加え、画面高さに対する `riseY` と `riseSpreadY`、縦方向の `riseSpeed` を使う。上昇距離の後半で不透明度を下げ、上端を抜けたカードを削除する。
+
 共通の本文演出は `messageMotion`（`none`、`sway`、`float`、`shake`）と `messageTilt`（整数1〜8度）で指定する。共通の `messageMotion` を省略した設定では、ポップアップに限り旧設定の `popup.messageMotion` と `popup.messageTilt` を使う。Underbarの待機カードでは本文のアニメーションを一時停止する。移動やカード間隔の計算は外側のカード寸法を使う。
 
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。
