@@ -47,7 +47,7 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 ## 設定スキーマと互換性
 
-ポップアップの縦書きは `popup.writing: "vertical"` と任意の `popup.verticalHeight`（120〜720px、既定300）で指定する。書字方向は本文に適用し、横書き時の長文・本文演出の設定値は保持する。
+縦書きはポップアップの `popup`、または真下に降るモーションの `motion` に `writing: "vertical"` と任意の `verticalHeight`（120〜720px、既定300）を指定する。書字方向は本文に適用し、横書き時の長文・本文演出の設定値は保持する。
 
 モーション表示は `layout: "motion"` と任意の `motion` 設定（`x`、`y`、`spreadX`、`spreadY`、`speed`、`fall`、`swayWidth`）を使う。`fall` の既定値は `straight` で、`sway` の場合のみ左右に揺れる。`display.js` の `createFall` が揺れ幅を含む範囲で間隔を決め、表示中のカードをまとめて更新する。下端を過ぎたカードは共通の削除処理へ渡す。コメント消去や表示方式の切替で更新を解除する。
 

@@ -68,6 +68,16 @@ window.VCT_BUILDER_PRESETS = [
     }
   },
   {
+    id: 'tanzaku-fall', name: '降る短冊コメント', description: '縦書きの短冊が画面外の上から真下に降ります。',
+    settings: {
+      layout: 'motion',
+      motion: { fall: 'straight', writing: 'vertical', verticalHeight: 300 },
+      font: { kind: 'serif' },
+      cardStyle: { background: '#fff5dd', opacity: 97, nameColor: '#704638', messageColor: '#30231e',
+        borderColor: '#ba815f', borderWidth: 1, radius: 5 }
+    }
+  },
+  {
     id: 'underbar', name: 'Underbar グラス', description: 'view_comment_Underbar_V2.1風。半透明の黒いカードが画面下を右から左へ流れます。',
     settings: {
       layout: 'underbar',

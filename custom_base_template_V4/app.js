@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.1';
+  const templateVersion = '4.3.0-dev.2';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -256,9 +256,13 @@
     options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } };
   const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
   const messageMotionFields = [messageMotionField, messageTiltField];
-  const popupFields = [
+  const defaultVerticalHeight = 300;
+  const verticalFields = [
     { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
-    { key: 'verticalHeight', initial: 300, label: '縦書き本文の高さ（px）', min: 120, max: 720 },
+    { key: 'verticalHeight', initial: defaultVerticalHeight, label: '縦書き本文の高さ（px）', min: 120, max: 720 }
+  ];
+  const popupFields = [
+    ...verticalFields,
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
     { key: 'y', initial: 50, label: '中心Y（%）', min: 0, max: 100, anchorOnly: true },
@@ -287,6 +291,7 @@
     { key: 'popup', layout: 'popup', label: 'ポップアップ', fields: popupFields },
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
     { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
+      ...verticalFields,
       { key: 'fall', initial: 'straight', label: 'カードの動き',
         options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
           rise: '下からふわっと浮く', slide: '横から入って止まる' } },
@@ -634,6 +639,11 @@
     }
   }
 
+  function verticalWritingOptions() {
+    if (config.layout === 'popup') return config.popup;
+    if (config.layout === 'motion' && (config.motion?.fall ?? 'straight') === 'straight') return config.motion;
+  }
+
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
@@ -664,7 +674,9 @@
       const source = styleAssetUrl(item.cardBackgroundImage);
       if (source) card.style.setProperty('--card-art-source', `url(${JSON.stringify(source)})`);
     }
-    const vertical = !placed && config.layout === 'popup' && config.popup?.writing === 'vertical';
+    const writing = verticalWritingOptions();
+    const vertical = !placed && writing?.writing === 'vertical';
+    card.classList.toggle('vertical-card', vertical);
     const messageMode = placed || vertical ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
     if (messageMode !== 'wrap') card.classList.add('compact-card');
     const gift = config.giftColor;
@@ -719,7 +731,7 @@
       el.className = field.id;
       if (field.id === 'message' && vertical) {
         el.classList.add('vertical-message');
-        el.style.height = (config.popup.verticalHeight ?? 300) + 'px';
+        el.style.height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
       }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
       if (content !== el) {
@@ -1418,7 +1430,7 @@
     const popup = layoutValues('popup', popupFields);
     get('#layout').value = config.layout;
     const mode = get('#message-mode');
-    const vertical = config.layout === 'popup' && popup.writing === 'vertical';
+    const vertical = verticalWritingOptions()?.writing === 'vertical';
     mode.disabled = vertical;
     mode.options[0].textContent = '表示方式の既定（' + messageModes[defaultMessageMode()] + '）';
     mode.value = config.messageDisplay?.mode ?? '';
@@ -1441,7 +1453,11 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
-        if (group.key === 'popup' && field.key === 'verticalHeight') input.disabled = popup.writing !== 'vertical';
+        if (field.key === 'writing' || field.key === 'verticalHeight') {
+          const available = group.key === 'popup' || (config.motion?.fall ?? 'straight') === 'straight';
+          input.closest('label').hidden = !available;
+          input.disabled = !available || (field.key === 'verticalHeight' && config[group.key]?.writing !== 'vertical');
+        }
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';

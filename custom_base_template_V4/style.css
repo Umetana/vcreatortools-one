@@ -104,6 +104,7 @@ body[data-mode="obs"] aside[data-side="left"] { left: 12px; right: auto; }
 #cards.underbar { display: block; inset: 0; width: 100%; height: 100%; max-height: none; }
 #cards.fall { display: block; inset: 0; width: 100%; height: 100%; max-height: none; }
 #cards.fall > .card { position: absolute; top: 0; left: 0; width: min(420px, 100%); }
+#cards.fall > .vertical-card { width: min(180px, 100%); }
 .meteor-tail {
   position: absolute; inset: 0; pointer-events: none;
 }
