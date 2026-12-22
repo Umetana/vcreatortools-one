@@ -54,6 +54,7 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
   display: block; flex: 0 0 100%; width: 100%; writing-mode: vertical-rl;
   text-orientation: mixed; overflow: hidden;
 }
+.message.vertical-message-upright { text-orientation: upright; }
 #launcher { position: fixed; bottom: 0; right: 0; opacity: 0; }
 #launcher:hover,#launcher:focus-visible { opacity: 1; }
 #board-launcher { position: fixed; bottom: 0; left: 0; opacity: 0; }

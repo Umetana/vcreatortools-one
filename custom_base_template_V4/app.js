@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.2';
+  const templateVersion = '4.3.0-dev.3';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -259,6 +259,8 @@
   const defaultVerticalHeight = 300;
   const verticalFields = [
     { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
+    { key: 'verticalOrientation', initial: 'mixed', label: '縦書きの英数字',
+      options: { mixed: '横倒し', upright: '一文字ずつ正立' } },
     { key: 'verticalHeight', initial: defaultVerticalHeight, label: '縦書き本文の高さ（px）', min: 120, max: 720 }
   ];
   const popupFields = [
@@ -731,6 +733,7 @@
       el.className = field.id;
       if (field.id === 'message' && vertical) {
         el.classList.add('vertical-message');
+        if (writing.verticalOrientation === 'upright') el.classList.add('vertical-message-upright');
         el.style.height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
       }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
@@ -1453,10 +1456,10 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
-        if (field.key === 'writing' || field.key === 'verticalHeight') {
+        if (['writing', 'verticalHeight', 'verticalOrientation'].includes(field.key)) {
           const available = group.key === 'popup' || (config.motion?.fall ?? 'straight') === 'straight';
           input.closest('label').hidden = !available;
-          input.disabled = !available || (field.key === 'verticalHeight' && config[group.key]?.writing !== 'vertical');
+          input.disabled = !available || (field.key !== 'writing' && config[group.key]?.writing !== 'vertical');
         }
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
