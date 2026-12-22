@@ -50,6 +50,10 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
 .card-user-flag[data-role="moderator"] { background: #5eead4; }
 .message { flex-basis: 100%; color: var(--card-message-color, inherit); }
 .message img { height: 1.2em; max-width: 100%; vertical-align: middle; }
+.message.vertical-message {
+  display: block; flex: 0 0 100%; width: 100%; writing-mode: vertical-rl;
+  text-orientation: mixed; overflow: hidden;
+}
 #launcher { position: fixed; bottom: 0; right: 0; opacity: 0; }
 #launcher:hover,#launcher:focus-visible { opacity: 1; }
 #board-launcher { position: fixed; bottom: 0; left: 0; opacity: 0; }

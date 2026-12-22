@@ -58,6 +58,16 @@ window.VCT_BUILDER_PRESETS = [
     }
   },
   {
+    id: 'tanzaku', name: '短冊コメント', description: '淡い紙色の短冊に、本文を右から左へ縦書きで表示します。',
+    settings: {
+      layout: 'popup',
+      popup: { writing: 'vertical', verticalHeight: 300, width: 180, seconds: 9 },
+      font: { kind: 'serif' },
+      cardStyle: { background: '#fff5dd', opacity: 97, nameColor: '#704638', messageColor: '#30231e',
+        borderColor: '#ba815f', borderWidth: 1, radius: 5 }
+    }
+  },
+  {
     id: 'underbar', name: 'Underbar グラス', description: 'view_comment_Underbar_V2.1風。半透明の黒いカードが画面下を右から左へ流れます。',
     settings: {
       layout: 'underbar',

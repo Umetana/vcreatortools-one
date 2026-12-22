@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0-dev.8';
+  const templateVersion = '4.3.0-dev.1';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -257,6 +257,8 @@
   const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
   const messageMotionFields = [messageMotionField, messageTiltField];
   const popupFields = [
+    { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
+    { key: 'verticalHeight', initial: 300, label: '縦書き本文の高さ（px）', min: 120, max: 720 },
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
     { key: 'y', initial: 50, label: '中心Y（%）', min: 0, max: 100, anchorOnly: true },
@@ -662,7 +664,8 @@
       const source = styleAssetUrl(item.cardBackgroundImage);
       if (source) card.style.setProperty('--card-art-source', `url(${JSON.stringify(source)})`);
     }
-    const messageMode = placed ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
+    const vertical = !placed && config.layout === 'popup' && config.popup?.writing === 'vertical';
+    const messageMode = placed || vertical ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
     if (messageMode !== 'wrap') card.classList.add('compact-card');
     const gift = config.giftColor;
     const receivedColor = item.style?.receivedColor;
@@ -714,6 +717,10 @@
       if (!field.enabled) continue;
       const el = document.createElement('span');
       el.className = field.id;
+      if (field.id === 'message' && vertical) {
+        el.classList.add('vertical-message');
+        el.style.height = (config.popup.verticalHeight ?? 300) + 'px';
+      }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
       if (content !== el) {
         content.className = 'message-scroll-track';
@@ -735,7 +742,7 @@
           if (part.type === 'emoji') content.append(safeImage(part.url, part.alt || '絵文字') || part.alt || '絵文字');
         }
       } else content.textContent = body;
-      if (field.id === 'message' && !placed && Number.isFinite(item.displayStartedAt)) {
+      if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
         const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
           Number.isFinite(item.messageTypingStartedAt);
@@ -1411,16 +1418,19 @@
     const popup = layoutValues('popup', popupFields);
     get('#layout').value = config.layout;
     const mode = get('#message-mode');
+    const vertical = config.layout === 'popup' && popup.writing === 'vertical';
+    mode.disabled = vertical;
     mode.options[0].textContent = '表示方式の既定（' + messageModes[defaultMessageMode()] + '）';
     mode.value = config.messageDisplay?.mode ?? '';
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
-    typing.disabled = config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
+    typing.disabled = vertical || config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
     const motion = messageMotionValue(messageMotionField);
     get('#message-motion').value = motion;
     get('#message-tilt').value = messageMotionValue(messageTiltField);
-    get('#message-tilt').disabled = motion !== 'sway';
-    get('#message-scroll-options').hidden = mode.value !== 'scroll';
+    get('#message-motion').disabled = vertical;
+    get('#message-tilt').disabled = vertical || motion !== 'sway';
+    get('#message-scroll-options').hidden = vertical || mode.value !== 'scroll';
     get('#message-scroll-loop').value = config.messageDisplay?.loop ? 'loop' : 'stop';
     get('#message-scroll-speed').value = config.messageDisplay?.speed ?? messageSpeed.initial;
     for (const group of layoutOptions) {
@@ -1431,6 +1441,7 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
+        if (group.key === 'popup' && field.key === 'verticalHeight') input.disabled = popup.writing !== 'vertical';
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
