@@ -25,9 +25,19 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
 .card { font-family: var(--comment-font, var(--default-font)); }
 .card-gradient-radial .card { background: radial-gradient(ellipse at center, var(--card-fill), var(--card-gradient-end)); }
 .has-card-image .card { position: relative; isolation: isolate; }
-.has-card-image .card::before { content: ''; position: absolute; inset: 0; z-index: -2; border-radius: inherit;
+.has-card-image .card:not(.card-art-rotated)::before { content: ''; position: absolute; inset: 0; z-index: -2; border-radius: inherit;
   pointer-events: none; opacity: var(--card-art-opacity);
   background: var(--card-art-source) var(--card-art-position) / var(--card-art-size) no-repeat; }
+.card-art-rotation {
+  position: absolute; inset: 0; z-index: -2; border-radius: inherit; overflow: hidden;
+  pointer-events: none; container-type: size; opacity: var(--card-art-opacity);
+}
+.card-art-rotation::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 100%; height: 100%;
+  transform: translate(-50%, -50%) rotate(var(--card-art-angle));
+  background: var(--card-art-source) var(--card-art-position) / var(--card-art-size) no-repeat;
+}
+.card-art-quarter-turn::before { width: 100cqh; height: 100cqw; }
 .card-frame-glow .card { position: relative; }
 .card-frame-glow .card::after,.area-frame-glow::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .card-frame-glow .card::after { box-shadow: var(--card-frame-glow); }

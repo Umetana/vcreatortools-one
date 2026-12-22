@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.3';
+  const templateVersion = '4.3.0-dev.4';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -56,6 +56,8 @@
   const cardImageFields = [
     { key: 'image', label: 'カード背景画像', initial: '', asset: true },
     { key: 'images', label: 'ランダム背景の候補（1行1枚・最大8枚）', initial: [], assetList: true },
+    { key: 'imageRotation', label: '画像の回転', initial: '0',
+      options: { 0: '0°', 90: '90°', 180: '180°', 270: '270°' } },
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示'
     } },
@@ -675,6 +677,16 @@
       item.cardBackgroundImage ??= pool[Math.floor(Math.random() * pool.length)];
       const source = styleAssetUrl(item.cardBackgroundImage);
       if (source) card.style.setProperty('--card-art-source', `url(${JSON.stringify(source)})`);
+    }
+    const imageRotation = config.cardStyle?.imageRotation;
+    if (imageRotation && imageRotation !== '0' && (config.cardStyle?.image || pool?.length)) {
+      card.classList.add('card-art-rotated');
+      const image = document.createElement('span');
+      image.className = 'card-art-rotation';
+      image.setAttribute('aria-hidden', 'true');
+      image.style.setProperty('--card-art-angle', imageRotation + 'deg');
+      if (imageRotation === '90' || imageRotation === '270') image.classList.add('card-art-quarter-turn');
+      card.append(image);
     }
     const writing = verticalWritingOptions();
     const vertical = !placed && writing?.writing === 'vertical';
