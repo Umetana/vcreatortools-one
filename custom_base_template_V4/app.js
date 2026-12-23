@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.15';
+  const templateVersion = '4.3.0-dev.18';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -624,15 +624,9 @@
   const messageMotionSteps = 80;
   const messageMotionStagger = 90;
 
-  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps, reverse = false) {
-    if (!typingSegmenter) return;
-    const nodes = [...content.childNodes];
-    if (reverse) {
-      revealLimit = nodes.reduce((count, node) => count +
-        (node.nodeType === Node.TEXT_NODE ? Array.from(typingSegmenter.segment(node.textContent)).length : 1), 0);
-    }
+  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps) {
     const reveal = typing && elapsed < revealLimit * typingInterval;
-    if (!reveal && !motion) return;
+    if (!typingSegmenter || (!reveal && !motion)) return;
     const limit = motion ? messageMotionSteps : revealLimit;
     let step = 0;
     function decorate(node, move = true) {
@@ -644,8 +638,7 @@
         glyph.append(node);
         node = glyph;
       }
-      const revealStep = reverse ? revealLimit - step + 1 : Math.min(step, revealLimit);
-      const delay = reveal ? revealStep * typingInterval - elapsed : 0;
+      const delay = reveal ? Math.min(step, revealLimit) * typingInterval - elapsed : 0;
       if (delay <= 0) return node;
       const span = document.createElement('span');
       span.className = 'message-typing-step';
@@ -653,7 +646,7 @@
       span.append(node);
       return span;
     }
-    for (const node of nodes) {
+    for (const node of [...content.childNodes]) {
       if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent;
         const replacement = document.createDocumentFragment();
@@ -797,7 +790,13 @@
             if (writing.verticalOrientation === 'upright') nameElement.classList.add('vertical-message-upright');
             identityHost.append(nameElement);
           }
-          badgeColumn.append(...badges);
+          const imageBadges = document.createElement('span');
+          imageBadges.className = 'vertical-name-badges';
+          for (const badge of badges) {
+            if (badge.querySelector('img')) imageBadges.append(badge);
+            else badgeColumn.append(badge);
+          }
+          if (imageBadges.childElementCount) identityHost.append(imageBadges);
         } else if (badges.length) {
           const identity = document.createElement('div');
           identity.className = 'card-identity';
@@ -821,6 +820,12 @@
       if (field.id === 'message' && vertical) {
         el.classList.add('vertical-message');
         if (writing.verticalOrientation === 'upright') el.classList.add('vertical-message-upright');
+        const fall = writing.fall ?? 'straight';
+        if (config.layout === 'motion' && (fall === 'straight' || fall === 'rise') &&
+            writing.typingDirection === 'travel' && config.messageTyping) {
+          el.classList.add('vertical-message-single-column');
+          if (fall === 'straight') el.classList.add('vertical-message-bottom-start');
+        }
         el.style.height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
       }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
@@ -848,9 +853,8 @@
           supportsMessageTyping(vertical, messageMode) && config.messageTyping &&
           Number.isFinite(item.messageTypingStartedAt)) {
         const started = config.layout === 'motion' ? item.verticalTypingStartedAt : item.messageTypingStartedAt;
-        const reverse = config.layout === 'motion' && writing.fall === 'rise' && writing.typingDirection === 'travel';
         if (started === undefined) el.classList.add('message-typing-waiting');
-        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity, reverse);
+        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity);
       }
       if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);

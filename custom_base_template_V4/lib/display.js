@@ -238,6 +238,7 @@
           record.comment = comment;
           record.typing = typing;
           record.typingTop = typing.offsetTop;
+          if (typing.classList.contains('vertical-message-bottom-start')) record.typingTop += typing.offsetHeight;
           if (meteor) {
             const first = typing.querySelector('.message-typing-step') ?? typing;
             const localX = first.offsetLeft + first.offsetWidth / 2 - cardWidth / 2;
