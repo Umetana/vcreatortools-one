@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.6';
+  const templateVersion = '4.3.0-dev.14';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -274,8 +274,14 @@
     { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
     { key: 'verticalOrientation', initial: 'mixed', label: '縦書きの英数字',
       options: { mixed: '横倒し', upright: '一文字ずつ正立' } },
-    { key: 'verticalHeight', initial: defaultVerticalHeight, label: '縦書き本文の高さ（px）', min: 120, max: 720 }
+    { key: 'verticalHeight', initial: defaultVerticalHeight, label: '縦書き本文の高さ（px）', min: 120, max: 720 },
+    { key: 'verticalLayout', initial: 'body', label: '縦書きカードの配置',
+      options: { body: '本文のみ縦組み', columns: '表示要素を右から縦組み',
+        'badge-top': '上段に横書きバッジ' } },
+    { key: 'verticalWidth', initial: 'fixed', label: '縦組みカードの幅',
+      options: { fixed: '固定幅', auto: '本文の列数に合わせる' } }
   ];
+  const motionVerticalWidth = { key: 'verticalMaxWidth', initial: 280, label: '縦組みカード幅（px）', min: 160, max: 1200 };
   const popupFields = [
     ...verticalFields,
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
@@ -307,6 +313,7 @@
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
     { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
       ...verticalFields,
+      motionVerticalWidth,
       { key: 'fall', initial: 'straight', label: 'カードの動き',
         options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
           rise: '下からふわっと浮く', slide: '横から入って止まる' } },
@@ -461,6 +468,8 @@
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
     if (!layoutOptions.some(group => group.layout === value.layout)) throw Error('未対応の表示方式です。');
+    if (value.popup?.verticalLayout === 'ofuda') value.popup.verticalLayout = 'badge-top';
+    if (value.popup?.verticalLayout === 'badge-side') value.popup.verticalLayout = 'columns';
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
         && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
       throw Error('未対応の設定項目があります。');
@@ -613,10 +622,10 @@
   const messageMotionSteps = 80;
   const messageMotionStagger = 90;
 
-  function animateMessageParts(content, elapsed, typing, motion) {
-    const reveal = typing && elapsed < typingSteps * typingInterval;
+  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps) {
+    const reveal = typing && elapsed < revealLimit * typingInterval;
     if (!typingSegmenter || (!reveal && !motion)) return;
-    const limit = motion ? messageMotionSteps : typingSteps;
+    const limit = motion ? messageMotionSteps : revealLimit;
     let step = 0;
     function decorate(node, move = true) {
       step += 1;
@@ -627,7 +636,7 @@
         glyph.append(node);
         node = glyph;
       }
-      const delay = reveal ? Math.min(step, typingSteps) * typingInterval - elapsed : 0;
+      const delay = reveal ? Math.min(step, revealLimit) * typingInterval - elapsed : 0;
       if (delay <= 0) return node;
       const span = document.createElement('span');
       span.className = 'message-typing-step';
@@ -656,7 +665,12 @@
 
   function verticalWritingOptions() {
     if (config.layout === 'popup') return config.popup;
-    if (config.layout === 'motion' && (config.motion?.fall ?? 'straight') === 'straight') return config.motion;
+    if (config.layout === 'motion') return config.motion;
+  }
+
+  function supportsMessageTyping(vertical, messageMode) {
+    if (vertical) return config.layout === 'popup' || config.layout === 'motion';
+    return config.layout !== 'underbar' && messageMode !== 'scroll';
   }
 
   function renderCard(item, placed = false) {
@@ -701,7 +715,20 @@
     }
     const writing = verticalWritingOptions();
     const vertical = !placed && writing?.writing === 'vertical';
+    const topBadge = vertical && writing.verticalLayout === 'badge-top';
+    const sideBadge = vertical && writing.verticalLayout === 'columns';
+    const verticalColumns = topBadge || sideBadge;
     card.classList.toggle('vertical-card', vertical);
+    if (verticalColumns) {
+      card.classList.add('vertical-columns');
+      card.classList.toggle('vertical-badge-top', topBadge);
+      card.classList.toggle('vertical-badge-side', sideBadge);
+      card.classList.toggle('vertical-columns-auto', writing.verticalWidth === 'auto');
+      card.style.setProperty('--vertical-column-height', (writing.verticalHeight ?? defaultVerticalHeight) + 'px');
+      if (config.layout === 'motion') {
+        card.style.setProperty('--motion-vertical-width', (writing.verticalMaxWidth ?? motionVerticalWidth.initial) + 'px');
+      }
+    }
     const messageMode = placed || vertical ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
     if (messageMode !== 'wrap') card.classList.add('compact-card');
     const gift = config.giftColor;
@@ -730,11 +757,25 @@
     const body = item.message?.text || (label ? item.event.announcementText : '') || '';
     const { insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0 } = config.cardStyle ?? {};
     let contentHost = card;
-    if (insetTop || insetBottom || insetLeft || insetRight) {
+    if (verticalColumns || insetTop || insetBottom || insetLeft || insetRight) {
       contentHost = document.createElement('div');
       contentHost.className = 'card-content-inset';
       contentHost.style.padding = `${insetTop}% ${insetRight}% ${insetBottom}% ${insetLeft}%`;
       card.append(contentHost);
+    }
+    const badgeColumn = verticalColumns ? document.createElement('div') : null;
+    if (badgeColumn) badgeColumn.className = 'vertical-badges';
+    let identityHost = contentHost;
+    if (verticalColumns) {
+      const columns = document.createElement('div');
+      columns.className = 'vertical-content-row';
+      identityHost = document.createElement('div');
+      identityHost.className = 'vertical-identity';
+      columns.append(identityHost);
+      if (topBadge) contentHost.append(badgeColumn);
+      else columns.append(badgeColumn);
+      contentHost.append(columns);
+      contentHost = columns;
     }
     for (const field of config.components) {
       if (field.id === 'name') {
@@ -742,7 +783,13 @@
         const nameElement = document.createElement('strong');
         nameElement.className = 'name';
         nameElement.textContent = name;
-        if (badges.length) {
+        if (verticalColumns) {
+          if (field.enabled) {
+            if (writing.verticalOrientation === 'upright') nameElement.classList.add('vertical-message-upright');
+            identityHost.append(nameElement);
+          }
+          badgeColumn.append(...badges);
+        } else if (badges.length) {
           const identity = document.createElement('div');
           identity.className = 'card-identity';
           if (field.enabled) identity.append(nameElement);
@@ -756,7 +803,7 @@
         badge.className = 'event-label';
         if (item.event.isSupport || item.event.kind === 'membership_gift_received') badge.classList.add('event-label-gift');
         badge.textContent = label;
-        contentHost.append(badge);
+        (badgeColumn ?? contentHost).append(badge);
         if (!item.message?.parts?.length && !body) continue;
       }
       if (!field.enabled) continue;
@@ -788,6 +835,13 @@
           if (part.type === 'emoji') content.append(safeImage(part.url, part.alt || '絵文字') || part.alt || '絵文字');
         }
       } else content.textContent = body;
+      if (field.id === 'message' && !placed && vertical &&
+          supportsMessageTyping(vertical, messageMode) && config.messageTyping &&
+          Number.isFinite(item.messageTypingStartedAt)) {
+        const started = config.layout === 'motion' ? item.verticalTypingStartedAt : item.messageTypingStartedAt;
+        if (started === undefined) el.classList.add('message-typing-waiting');
+        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity);
+      }
       if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
         const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
@@ -800,8 +854,11 @@
         if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
         animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
       }
-      contentHost.append(el);
+      if (verticalColumns && field.id === 'avatar') identityHost.append(el);
+      else contentHost.append(el);
     }
+    if (badgeColumn && !badgeColumn.childElementCount) badgeColumn.remove();
+    if (verticalColumns && !identityHost.childElementCount) identityHost.remove();
     const decoration = cardDecoration();
     if (decoration.kind !== 'plain' && (decoration.target === 'all' || item.event?.isSupport ||
         (decoration.target === 'support-membership' && item.event?.isMembership))) {
@@ -910,8 +967,8 @@
   }
   function receive(item, { canTrigger = true } = {}) {
     const entry = { ...item, displayOrder: ++serial, displayStartedAt: Date.now(), popupSeed: display.createSeed() };
-    if (config.messageTyping && config.layout !== 'underbar' &&
-        (config.messageDisplay?.mode ?? defaultMessageMode()) !== 'scroll') entry.messageTypingStartedAt = entry.displayStartedAt;
+    if (config.messageTyping && supportsMessageTyping(verticalWritingOptions()?.writing === 'vertical',
+        config.messageDisplay?.mode ?? defaultMessageMode())) entry.messageTypingStartedAt = entry.displayStartedAt;
     const settings = displaySettings();
     const limit = display.capacity(settings);
     items.unshift(entry);
@@ -1476,7 +1533,7 @@
     mode.value = config.messageDisplay?.mode ?? '';
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
-    typing.disabled = vertical || config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
+    typing.disabled = !supportsMessageTyping(vertical, mode.value || defaultMessageMode());
     const motion = messageMotionValue(messageMotionField);
     get('#message-motion').value = motion;
     get('#message-tilt').value = messageMotionValue(messageTiltField);
@@ -1493,10 +1550,11 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
-        if (['writing', 'verticalHeight', 'verticalOrientation'].includes(field.key)) {
-          const available = group.key === 'popup' || (config.motion?.fall ?? 'straight') === 'straight';
-          input.closest('label').hidden = !available;
-          input.disabled = !available || (field.key !== 'writing' && config[group.key]?.writing !== 'vertical');
+        if (verticalFields.includes(field) || field === motionVerticalWidth) {
+          const groupedOnly = field.key === 'verticalWidth' || field === motionVerticalWidth;
+          const writing = config[group.key];
+          input.disabled = (field.key !== 'writing' && writing?.writing !== 'vertical') ||
+            (groupedOnly && (writing?.verticalLayout ?? 'body') === 'body');
         }
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {

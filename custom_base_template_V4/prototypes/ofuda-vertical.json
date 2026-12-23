@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "layout": "popup",
+  "fontSize": 26,
+  "font": {
+    "kind": "serif"
+  },
+  "components": [
+    {
+      "id": "avatar",
+      "enabled": true
+    },
+    {
+      "id": "name",
+      "enabled": true
+    },
+    {
+      "id": "message",
+      "enabled": true
+    }
+  ],
+  "placement": {
+    "x": 90,
+    "y": 80,
+    "width": 1740,
+    "height": 920,
+    "scale": 1
+  },
+  "popup": {
+    "position": "anchor",
+    "x": 50,
+    "y": 52,
+    "spreadX": 30,
+    "spreadY": 26,
+    "width": 280,
+    "scale": 100,
+    "tilt": 8,
+    "seconds": 9,
+    "limit": 6,
+    "writing": "vertical",
+    "verticalOrientation": "upright",
+    "verticalHeight": 330,
+    "verticalLayout": "badge-top",
+    "verticalWidth": "fixed"
+  },
+  "messageDisplay": {
+    "mode": "wrap"
+  },
+  "cardStyle": {
+    "background": "#e2cd93",
+    "opacity": 100,
+    "nameColor": "#a31515",
+    "messageColor": "#2f1410",
+    "borderWidth": 0,
+    "radius": 3,
+    "paddingX": 0.85,
+    "paddingY": 0.65,
+    "image": "https://umetana.github.io/vct-v4-catalog/assets/ofuda-card.svg",
+    "imageFit": "stretch",
+    "imageOpacity": 100,
+    "imageRotation": "90",
+    "insetTop": 16
+  },
+  "categoryColors": false,
+  "cardDecoration": {
+    "kind": "glow",
+    "target": "support"
+  },
+  "flash": {
+    "mode": "trace",
+    "colorMode": "fixed",
+    "color": "#ff2a2a",
+    "duration": 3,
+    "strength": 80
+  }
+}

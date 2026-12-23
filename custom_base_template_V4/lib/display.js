@@ -96,11 +96,25 @@
       }
     }
     function paint(record) {
-      record.card.style.transform = `translate(${positionX(record)}px, ${record.y}px) rotate(${record.angle}deg)`;
+      const x = positionX(record);
+      record.card.style.transform = `translate(${x}px, ${record.y}px) rotate(${record.angle}deg)`;
+      if (record.typing && typingCanStart(record, x)) {
+        record.comment.verticalTypingStartedAt = Date.now();
+        record.typing.classList.remove('message-typing-waiting');
+        record.typing = null;
+      }
       if (rising) {
         const progress = (record.start - record.y) / Math.max(1, record.start + record.height);
         record.card.style.opacity = String(limit((1 - progress) / .4, 1, 0, 1));
       }
+    }
+    function typingCanStart(record, x) {
+      if (record.slide) return record.elapsed >= record.slide.enter;
+      if (rising) return true;
+      if (record.y + record.typingTop < 0) return false;
+      if (record.typingX === undefined) return true;
+      const startX = x + record.typingX;
+      return startX >= 0 && startX <= record.viewportWidth;
     }
     function positionX(record) {
       if (record.slide) {
@@ -219,6 +233,21 @@
           : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
         const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
           width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
+        const typing = card.querySelector('.message-typing-waiting');
+        if (typing) {
+          record.comment = comment;
+          record.typing = typing;
+          record.typingTop = typing.offsetTop;
+          if (meteor) {
+            const first = typing.querySelector('.message-typing-step') ?? typing;
+            const localX = first.offsetLeft + first.offsetWidth / 2 - cardWidth / 2;
+            const localY = first.offsetTop - height / 2;
+            const signedSine = Math.sin(radians);
+            record.typingX = cardWidth / 2 + cosine * localX - signedSine * localY;
+            record.typingTop = height / 2 + signedSine * localX + cosine * localY;
+            record.viewportWidth = width;
+          }
+        }
         if (sliding) {
           const left = -cardWidth - 16;
           const right = width + 16;
