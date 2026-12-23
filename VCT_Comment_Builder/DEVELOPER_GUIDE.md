@@ -49,6 +49,8 @@ VCT Comment Builderでは、表示方式・カード装飾・画面演出を一�
 
 モーション表示は `layout: "motion"` と `motion.fall` を使う。公開プリセットの最低対応版は `4.2.0`。移動と退場は [display.js](lib/display.js) で管理し、ビルダーとOBS用ページで共用する。 [モーション表示の仕様](SPEC.md#モーション表示)
 
+縦書きは `popup` または `motion` の `writing: "vertical"` を使う。縦書きの各設定、`cardStyle` と `areaStyle` の `imageRotation`、`cardStyle` の `insetTop`・`insetBottom`・`insetLeft`・`insetRight` を含む公開プリセットの最低対応版は `4.3.0`。モーションの `typingDirection` と `typingOverflow` は進行方向に合わせた一列表示に使う。全文一列で `fullLineExit: "fade"` を指定すると、文字送り開始から `fullLineFadeAfter` 秒後に退場を開始する。 [縦書きの仕様](SPEC.md#縦書き)
+
 現行の `schemaVersion` は数値の `1`。実装上の定義は `preset` と `parseConfig` にある。必須項目は `schemaVersion`、`layout`、`fontSize`、`components`。構成要素は `avatar`、`name`、`message` を一つずつ持ち、配列順を描画順に使う。任意項目は `placement`、`stack`、`popup`、`underbar`、`glow`、`rain`、`categoryColors`、`cardStyle`、`giftColor`。
 
 縦積みの `stack.topInset` と `stack.bottomInset` は台紙の高さに対する整数%で、合計95%以下。両方を省略した場合は `areaStyle.paddingY` を使用する。縦積みの `stack.fit` は省略または `false` で従来の見切れ、`true` で収まらない古いカードを非表示にする。これらの項目を含む公開プリセットの最低対応版は `4.0.0-dev.16`。

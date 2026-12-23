@@ -1,7 +1,12 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.2.0';
+  const templateVersion = '4.3.0';
+  const popupMessageEffectsVersion = '4.1.0';
+  const motionVersion = '4.2.0';
+  const verticalWritingVersion = '4.3.0';
+  const trialLetterSpacing = false;
+  const firstTemplateVersion = '4.0.0';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -40,8 +45,11 @@
     { key: 'decorationOpacity', label: '飾りの不透明度（%）', initial: 100, max: 100, step: 1 },
     { key: 'decorationInset', label: '角からの距離（px）', initial: 12, max: 120, step: 1 }
   ];
+  const imageRotationField = { key: 'imageRotation', label: '画像の回転', initial: '0',
+    options: { 0: '0°', 90: '90°', 180: '180°', 270: '270°' } };
   const areaImageFields = [
     { key: 'image', label: '台紙画像', initial: '', asset: true },
+    imageRotationField,
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示', slice: '四隅を保つ（9スライス）'
     } },
@@ -56,12 +64,19 @@
   const cardImageFields = [
     { key: 'image', label: 'カード背景画像', initial: '', asset: true },
     { key: 'images', label: 'ランダム背景の候補（1行1枚・最大8枚）', initial: [], assetList: true },
+    imageRotationField,
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示'
     } },
     { key: 'imageOpacity', label: '画像の不透明度（%）', initial: 100, max: 100, step: 1 },
     { key: 'imageX', label: '画像の横位置（%）', initial: 50, max: 100, step: 1 },
     { key: 'imageY', label: '画像の縦位置（%）', initial: 50, max: 100, step: 1 }
+  ];
+  const cardInsetFields = [
+    { key: 'insetTop', label: '上（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetBottom', label: '下（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetLeft', label: '左（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetRight', label: '右（%）', initial: 0, max: 30, step: 1 }
   ];
   const cardStyleFields = [
     { key: 'background', label: '背景色', initial: '#192638' },
@@ -74,7 +89,8 @@
     { key: 'borderColor', label: '枠線の色', initial: '#82daca' },
     { key: 'borderWidth', label: '枠線の太さ（px）', initial: 4, max: 24, step: 1 },
     { key: 'borderOpacity', label: '枠線の不透明度（%）', initial: 100, max: 100, step: 1 },
-    ...lightingFields, ...textLightingFields, ...cardImageFields
+    ...(trialLetterSpacing ? [{ key: 'letterSpacing', label: 'カードの文字間隔（px・試験）', initial: 0, max: 8, step: 1 }] : []),
+    ...lightingFields, ...textLightingFields, ...cardImageFields, ...cardInsetFields
   ];
   const areaStyleFields = [
     { key: 'background', label: '背景色', initial: '#192638' },
@@ -199,6 +215,7 @@
   const messageModes = { ellipsis: '1行で省略', wrap: '折り返して全文表示', scroll: '1行で横スクロール' };
   const messageSpeed = { initial: 55, min: 20, max: 250 };
   const storageKey = 'vct-comment-v4:' + location.pathname + location.search;
+  const compatibleSettingsKey = `${storageKey}:compatible:${templateVersion}`;
   const cards = document.querySelector('#cards');
   const stage = document.querySelector('#stage');
   const areaBackdrop = document.createElement('div');
@@ -221,7 +238,10 @@
   const areaArt = document.createElement('div');
   areaArt.className = 'area-art';
   const areaImage = createAreaImage();
-  areaArt.append(areaImage);
+  const areaArtFrame = document.createElement('div');
+  areaArtFrame.className = 'area-art-frame';
+  areaArtFrame.append(areaImage);
+  areaArt.append(areaArtFrame);
   areaBackdrop.append(areaArt);
   const cornerDecorations = areaCorners.map(({ key }) => {
     const ornament = document.createElement('span');
@@ -256,7 +276,21 @@
     options: { none: 'なし', sway: 'ゆっくり左右に傾く', float: 'ふわっと浮き沈み', shake: '小さく震える' } };
   const messageTiltField = { key: 'messageTilt', initial: 3, label: '本文の傾き（±°）', min: 1, max: 8 };
   const messageMotionFields = [messageMotionField, messageTiltField];
+  const defaultVerticalHeight = 300;
+  const verticalFields = [
+    { key: 'writing', initial: 'horizontal', label: '本文の書字方向', options: { horizontal: '横書き', vertical: '縦書き（試験）' } },
+    { key: 'verticalOrientation', initial: 'mixed', label: '縦書きの英数字',
+      options: { mixed: '横倒し', upright: '一文字ずつ正立' } },
+    { key: 'verticalHeight', initial: defaultVerticalHeight, label: '縦書き本文の高さ（px）', min: 120, max: 720 },
+    { key: 'verticalLayout', initial: 'body', label: '縦書きカードの配置',
+      options: { body: '本文のみ縦組み', columns: '表示要素を右から縦組み',
+        'badge-top': '上段に横書きバッジ' } },
+    { key: 'verticalWidth', initial: 'fixed', label: '縦組みカードの幅',
+      options: { fixed: '固定幅', auto: '本文の列数に合わせる' } }
+  ];
+  const motionVerticalWidth = { key: 'verticalMaxWidth', initial: 280, label: '縦組みカード幅（px）', min: 160, max: 1200 };
   const popupFields = [
+    ...verticalFields,
     { key: 'position', initial: 'random', label: '表示位置', options: { random: '画面全体にランダム', anchor: 'コメント欄の基準位置付近' } },
     { key: 'x', initial: 50, label: '中心X（%）', min: 0, max: 100, anchorOnly: true },
     { key: 'y', initial: 50, label: '中心Y（%）', min: 0, max: 100, anchorOnly: true },
@@ -285,9 +319,18 @@
     { key: 'popup', layout: 'popup', label: 'ポップアップ', fields: popupFields },
     { key: 'underbar', layout: 'underbar', label: 'Underbar横流し', fields: underbarFields },
     { key: 'motion', layout: 'motion', label: 'モーション表示', fields: [
+      ...verticalFields,
+      motionVerticalWidth,
       { key: 'fall', initial: 'straight', label: 'カードの動き',
         options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
           rise: '下からふわっと浮く', slide: '横から入って止まる' } },
+      { key: 'typingDirection', initial: 'reading', label: '縦書きの文字送り方向',
+        options: { reading: '読む順（先頭から）', travel: '進行方向に合わせる（試験）' } },
+      { key: 'typingOverflow', initial: 'ellipsis', label: '進行方向に合わせる時の長文',
+        options: { ellipsis: '一列に省略（…）', full: '全文を一列で流す' } },
+      { key: 'fullLineExit', initial: 'natural', label: '全文一列の終了方法',
+        options: { natural: '画面外まで流す', fade: '指定秒数でフェードアウト' } },
+      { key: 'fullLineFadeAfter', initial: 3, label: 'フェード開始まで（秒）', min: .5, max: 30, step: .5 },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -439,6 +482,8 @@
     try { value = JSON.parse(source); } catch { throw Error('JSONの形式を確認してください。'); }
     if (value?.schemaVersion !== 1) throw Error('対応していない設定バージョンです。');
     if (!layoutOptions.some(group => group.layout === value.layout)) throw Error('未対応の表示方式です。');
+    if (value.popup?.verticalLayout === 'ofuda') value.popup.verticalLayout = 'badge-top';
+    if (value.popup?.verticalLayout === 'badge-side') value.popup.verticalLayout = 'columns';
     if (Object.keys(value).some(k => !['layout', 'schemaVersion', 'fontSize', 'font', 'components', 'messageDisplay', 'messageTyping', 'glow', 'flash', 'cardEmoji', 'placement', 'rain', 'confetti', 'cardDecoration', 'categoryColors', 'categoryPalette', 'memberCommentColor', 'cardStyle', 'areaStyle', 'giftColor', 'showBadges', 'showUserFlags', 'giftBoard'].includes(k)
         && !layoutOptions.some(group => group.key === k) && !messageMotionFields.some(field => field.key === k))) {
       throw Error('未対応の設定項目があります。');
@@ -591,10 +636,10 @@
   const messageMotionSteps = 80;
   const messageMotionStagger = 90;
 
-  function animateMessageParts(content, elapsed, typing, motion) {
-    const reveal = typing && elapsed < typingSteps * typingInterval;
+  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps) {
+    const reveal = typing && elapsed < revealLimit * typingInterval;
     if (!typingSegmenter || (!reveal && !motion)) return;
-    const limit = motion ? messageMotionSteps : typingSteps;
+    const limit = motion ? messageMotionSteps : revealLimit;
     let step = 0;
     function decorate(node, move = true) {
       step += 1;
@@ -605,7 +650,7 @@
         glyph.append(node);
         node = glyph;
       }
-      const delay = reveal ? Math.min(step, typingSteps) * typingInterval - elapsed : 0;
+      const delay = reveal ? Math.min(step, revealLimit) * typingInterval - elapsed : 0;
       if (delay <= 0) return node;
       const span = document.createElement('span');
       span.className = 'message-typing-step';
@@ -632,6 +677,16 @@
     }
   }
 
+  function verticalWritingOptions() {
+    if (config.layout === 'popup') return config.popup;
+    if (config.layout === 'motion') return config.motion;
+  }
+
+  function supportsMessageTyping(vertical, messageMode) {
+    if (vertical) return config.layout === 'popup' || config.layout === 'motion';
+    return config.layout !== 'underbar' && messageMode !== 'scroll';
+  }
+
   function renderCard(item, placed = false) {
     const card = document.createElement('article');
     card.className = 'card';
@@ -655,6 +710,9 @@
       }
       card.append(tail);
     }
+    if (trialLetterSpacing && config.cardStyle?.letterSpacing !== undefined) {
+      card.style.letterSpacing = config.cardStyle.letterSpacing + 'px';
+    }
     const pool = config.cardStyle?.images;
     if (pool?.length) {
       // コメントの初回描画で選び、再描画を挟んでも保持する。
@@ -662,7 +720,33 @@
       const source = styleAssetUrl(item.cardBackgroundImage);
       if (source) card.style.setProperty('--card-art-source', `url(${JSON.stringify(source)})`);
     }
-    const messageMode = placed ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
+    const imageRotation = config.cardStyle?.imageRotation;
+    if (imageRotation && imageRotation !== '0' && (config.cardStyle?.image || pool?.length)) {
+      card.classList.add('card-art-rotated');
+      const image = document.createElement('span');
+      image.className = 'card-art-rotation';
+      image.setAttribute('aria-hidden', 'true');
+      image.style.setProperty('--card-art-angle', imageRotation + 'deg');
+      if (imageRotation === '90' || imageRotation === '270') image.classList.add('card-art-quarter-turn');
+      card.append(image);
+    }
+    const writing = verticalWritingOptions();
+    const vertical = !placed && writing?.writing === 'vertical';
+    const topBadge = vertical && writing.verticalLayout === 'badge-top';
+    const sideBadge = vertical && writing.verticalLayout === 'columns';
+    const verticalColumns = topBadge || sideBadge;
+    card.classList.toggle('vertical-card', vertical);
+    if (verticalColumns) {
+      card.classList.add('vertical-columns');
+      card.classList.toggle('vertical-badge-top', topBadge);
+      card.classList.toggle('vertical-badge-side', sideBadge);
+      card.classList.toggle('vertical-columns-auto', writing.verticalWidth === 'auto');
+      card.style.setProperty('--vertical-column-height', (writing.verticalHeight ?? defaultVerticalHeight) + 'px');
+      if (config.layout === 'motion') {
+        card.style.setProperty('--motion-vertical-width', (writing.verticalMaxWidth ?? motionVerticalWidth.initial) + 'px');
+      }
+    }
+    const messageMode = placed || vertical ? 'wrap' : config.messageDisplay?.mode ?? defaultMessageMode();
     if (messageMode !== 'wrap') card.classList.add('compact-card');
     const gift = config.giftColor;
     const receivedColor = item.style?.receivedColor;
@@ -688,19 +772,53 @@
     const name = item.user?.displayName || '匿名';
     const label = eventLabel(item);
     const body = item.message?.text || (label ? item.event.announcementText : '') || '';
+    const { insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0 } = config.cardStyle ?? {};
+    let contentHost = card;
+    if (verticalColumns || insetTop || insetBottom || insetLeft || insetRight) {
+      contentHost = document.createElement('div');
+      contentHost.className = 'card-content-inset';
+      contentHost.style.padding = `${insetTop}% ${insetRight}% ${insetBottom}% ${insetLeft}%`;
+      card.append(contentHost);
+    }
+    const badgeColumn = verticalColumns ? document.createElement('div') : null;
+    if (badgeColumn) badgeColumn.className = 'vertical-badges';
+    let identityHost = contentHost;
+    if (verticalColumns) {
+      const columns = document.createElement('div');
+      columns.className = 'vertical-content-row';
+      identityHost = document.createElement('div');
+      identityHost.className = 'vertical-identity';
+      columns.append(identityHost);
+      if (topBadge) contentHost.append(badgeColumn);
+      else columns.append(badgeColumn);
+      contentHost.append(columns);
+      contentHost = columns;
+    }
     for (const field of config.components) {
       if (field.id === 'name') {
         const badges = renderUserBadges(item.user);
         const nameElement = document.createElement('strong');
         nameElement.className = 'name';
         nameElement.textContent = name;
-        if (badges.length) {
+        if (verticalColumns) {
+          if (field.enabled) {
+            if (writing.verticalOrientation === 'upright') nameElement.classList.add('vertical-message-upright');
+            identityHost.append(nameElement);
+          }
+          const imageBadges = document.createElement('span');
+          imageBadges.className = 'vertical-name-badges';
+          for (const badge of badges) {
+            if (badge.querySelector('img')) imageBadges.append(badge);
+            else badgeColumn.append(badge);
+          }
+          if (imageBadges.childElementCount) identityHost.append(imageBadges);
+        } else if (badges.length) {
           const identity = document.createElement('div');
           identity.className = 'card-identity';
           if (field.enabled) identity.append(nameElement);
           identity.append(...badges);
-          card.append(identity);
-        } else if (field.enabled) card.append(nameElement);
+          contentHost.append(identity);
+        } else if (field.enabled) contentHost.append(nameElement);
         continue;
       }
       if (field.id === 'message' && label) {
@@ -708,12 +826,29 @@
         badge.className = 'event-label';
         if (item.event.isSupport || item.event.kind === 'membership_gift_received') badge.classList.add('event-label-gift');
         badge.textContent = label;
-        card.append(badge);
+        (badgeColumn ?? contentHost).append(badge);
         if (!item.message?.parts?.length && !body) continue;
       }
       if (!field.enabled) continue;
       const el = document.createElement('span');
       el.className = field.id;
+      if (field.id === 'message' && vertical) {
+        el.classList.add('vertical-message');
+        if (writing.verticalOrientation === 'upright') el.classList.add('vertical-message-upright');
+        const fall = writing.fall ?? 'straight';
+        const height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
+        el.style.height = height;
+        if (config.layout === 'motion' && (fall === 'straight' || fall === 'rise') &&
+            writing.typingDirection === 'travel' && config.messageTyping) {
+          if (writing.typingOverflow === 'full') {
+            card.classList.add('motion-full-line');
+            el.classList.add('vertical-message-full-column');
+            el.style.minHeight = height;
+            el.style.height = 'max-content';
+          } else el.classList.add('vertical-message-single-column');
+          if (fall === 'straight') el.classList.add('vertical-message-bottom-start');
+        }
+      }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
       if (content !== el) {
         content.className = 'message-scroll-track';
@@ -735,7 +870,14 @@
           if (part.type === 'emoji') content.append(safeImage(part.url, part.alt || '絵文字') || part.alt || '絵文字');
         }
       } else content.textContent = body;
-      if (field.id === 'message' && !placed && Number.isFinite(item.displayStartedAt)) {
+      if (field.id === 'message' && !placed && vertical &&
+          supportsMessageTyping(vertical, messageMode) && config.messageTyping &&
+          Number.isFinite(item.messageTypingStartedAt)) {
+        const started = config.layout === 'motion' ? item.verticalTypingStartedAt : item.messageTypingStartedAt;
+        if (started === undefined) el.classList.add('message-typing-waiting');
+        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity);
+      }
+      if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
         const typing = config.messageTyping && config.layout !== 'underbar' && messageMode !== 'scroll' &&
           Number.isFinite(item.messageTypingStartedAt);
@@ -747,8 +889,11 @@
         if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
         animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
       }
-      card.append(el);
+      if (verticalColumns && field.id === 'avatar') identityHost.append(el);
+      else contentHost.append(el);
     }
+    if (badgeColumn && !badgeColumn.childElementCount) badgeColumn.remove();
+    if (verticalColumns && !identityHost.childElementCount) identityHost.remove();
     const decoration = cardDecoration();
     if (decoration.kind !== 'plain' && (decoration.target === 'all' || item.event?.isSupport ||
         (decoration.target === 'support-membership' && item.event?.isMembership))) {
@@ -857,8 +1002,8 @@
   }
   function receive(item, { canTrigger = true } = {}) {
     const entry = { ...item, displayOrder: ++serial, displayStartedAt: Date.now(), popupSeed: display.createSeed() };
-    if (config.messageTyping && config.layout !== 'underbar' &&
-        (config.messageDisplay?.mode ?? defaultMessageMode()) !== 'scroll') entry.messageTypingStartedAt = entry.displayStartedAt;
+    if (config.messageTyping && supportsMessageTyping(verticalWritingOptions()?.writing === 'vertical',
+        config.messageDisplay?.mode ?? defaultMessageMode())) entry.messageTypingStartedAt = entry.displayStartedAt;
     const settings = displaySettings();
     const limit = display.capacity(settings);
     items.unshift(entry);
@@ -943,7 +1088,10 @@
     </fieldset>
     ${appearanceGroups.map(group => `<fieldset id="${group.id}-options"><legend>${group.label}</legend>
       ${group.key === 'areaStyle' ? '<p id="area-style-hint" hidden>ここでの変更は、縦積みと基準位置ポップアップに反映されます。</p>' : ''}
-      <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => !lightingFields.includes(field) && !textLightingFields.includes(field) && !areaDecorationFields.includes(field) && !areaImageFields.includes(field) && !cardImageFields.includes(field)))}</div>
+      <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => !lightingFields.includes(field) && !textLightingFields.includes(field) && !areaDecorationFields.includes(field) && !areaImageFields.includes(field) && !cardImageFields.includes(field) && !cardInsetFields.includes(field)))}</div>
+      ${group.key === 'cardStyle' ? `<details class="lighting-options"><summary>カード内の追加余白（%）</summary>
+        <p>各辺に、カードの内幅を基準にした余白を足します。</p>
+        <div class="positions card-style-fields">${appearanceFields(group, cardInsetFields)}</div></details>` : ''}
       <details class="lighting-options"><summary>グラデーションと発光</summary>
       <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => lightingFields.includes(field) || textLightingFields.includes(field)))}</div>
       </details>
@@ -1004,16 +1152,20 @@
     <div id="parts"></div>
     <label><input id="showBadges" type="checkbox"> 配信サービスのバッジ</label>
     <label><input id="showUserFlags" type="checkbox"> OWNER／MODバッジ</label></fieldset>
-    <fieldset><legend>設定の受け渡し</legend><label>設定JSON<textarea id="json" spellcheck="false"></textarea></label>
+    <fieldset><legend>設定の受け渡し</legend>
+    ${builder ? '<p id="minimum-template-version" role="status"></p>' : ''}
+    <label>設定JSON<textarea id="json" spellcheck="false"></textarea></label>
     <div class="json-actions"><button id="load" type="button">JSONを適用</button><button id="dump" type="button">書き出す</button></div>
     <div class="json-actions"><button id="json-copy" type="button">コピー</button>
       <button id="json-paste" type="button">${builder ? '貼り付け' : '貼り付け（Ctrl+V）'}</button>
       <button id="json-clear" type="button">入力欄をクリア</button></div>
     </fieldset></div>
     <div id="samples"><button id="sample">通常を試す</button> <button id="member">メンバー投稿を試す</button> <button id="support">支援を試す</button> <button id="membership">メンバー加入を試す</button></div>
+    <p id="settings-protection" role="status" hidden></p>
     <button id="save">設定を保存</button>
     <output aria-live="polite"></output>`;
   document.body.append(panel);
+  panel.dataset.templateVersion = templateVersion;
   const choiceDialog = builder ? null : window.VCTChoiceDialog?.create({ mount: document.querySelector('#settings-choice-dialog') });
   if (choiceDialog) {
     for (const select of panel.querySelectorAll('select')) {
@@ -1063,15 +1215,47 @@
   let localFontName = '';
   let googleFontName = googleFonts[0];
   const json = get('#json');
+  const minimumTemplateVersion = get('#minimum-template-version');
   let followSettings = false;
+  function showMinimumVersion(settings) {
+    if (!minimumTemplateVersion) return;
+    // 配布版で新設した設定項目は、実際にJSONへ含まれる場合だけ必要版を引き上げる。
+    const popup = settings.popup ?? {};
+    const motion = settings.motion ?? {};
+    const cardStyle = settings.cardStyle ?? {};
+    const hasVerticalWriting = verticalFields.some(({ key }) => Object.hasOwn(popup, key) || Object.hasOwn(motion, key)) ||
+      [motionVerticalWidth.key, 'typingDirection', 'typingOverflow', 'fullLineExit', 'fullLineFadeAfter']
+        .some(key => Object.hasOwn(motion, key));
+    const hasImageRotation = Object.hasOwn(cardStyle, 'imageRotation') ||
+      Object.hasOwn(settings.areaStyle ?? {}, 'imageRotation');
+    const hasCardInsets = cardInsetFields.some(({ key }) => Object.hasOwn(cardStyle, key));
+    const hasPopupMessageEffects = Object.hasOwn(settings, 'messageTyping') ||
+      Object.hasOwn(popup, 'messageMotion') || Object.hasOwn(popup, 'messageTilt');
+    const hasMotion = settings.layout === 'motion' || Object.hasOwn(settings, 'motion') ||
+      Object.hasOwn(settings, 'messageMotion') || Object.hasOwn(settings, 'messageTilt');
+    let required = hasMotion ? motionVersion : hasPopupMessageEffects ? popupMessageEffectsVersion : firstTemplateVersion;
+    if (hasVerticalWriting || hasImageRotation || hasCardInsets) required = verticalWritingVersion;
+    if (trialLetterSpacing && Object.hasOwn(settings.cardStyle ?? {}, 'letterSpacing')) required = templateVersion;
+    minimumTemplateVersion.textContent = `設定JSONの最小対応テンプレート版 ${required}`;
+  }
+  function showInputMinimumVersion() {
+    if (!minimumTemplateVersion) return;
+    try {
+      showMinimumVersion(json.value.trim() ? parseConfig(json.value) : config);
+    } catch {
+      minimumTemplateVersion.textContent = '設定JSONの最小対応テンプレート版は判定できません。';
+    }
+  }
   function writeConfigJson() {
     const source = JSON.stringify(config, null, 2);
     if (json.value !== source) json.value = source;
+    showMinimumVersion(config);
   }
   function syncExportedJson() {
     if (followSettings) writeConfigJson();
+    else if (!json.value.trim()) showMinimumVersion(config);
   }
-  json.oninput = () => { followSettings = false; };
+  json.oninput = () => { followSettings = false; showInputMinimumVersion(); };
   function applyCategoryPalette() {
     for (const category of categoryPalette) {
       for (const { key } of categoryColorFields) {
@@ -1238,6 +1422,9 @@
     const source = full ? '' : styleAssetUrl(style.image ?? '');
     updateAreaImage(areaImage, source);
     areaArt.dataset.fit = style.imageFit ?? 'stretch';
+    const rotation = style.imageRotation ?? '0';
+    areaArtFrame.classList.toggle('area-art-quarter-turn', rotation === '90' || rotation === '270');
+    areaArtFrame.style.setProperty('--area-art-angle', rotation + 'deg');
     areaArt.style.opacity = (style.imageOpacity ?? 100) / 100;
     const imagePosition = `${style.imageX ?? 50}% ${style.imageY ?? 50}%`;
     Object.assign(areaImage.style, {
@@ -1411,16 +1598,19 @@
     const popup = layoutValues('popup', popupFields);
     get('#layout').value = config.layout;
     const mode = get('#message-mode');
+    const vertical = verticalWritingOptions()?.writing === 'vertical';
+    mode.disabled = vertical;
     mode.options[0].textContent = '表示方式の既定（' + messageModes[defaultMessageMode()] + '）';
     mode.value = config.messageDisplay?.mode ?? '';
     const typing = get('#message-typing');
     typing.checked = config.messageTyping === true;
-    typing.disabled = config.layout === 'underbar' || (mode.value || defaultMessageMode()) === 'scroll';
+    typing.disabled = !supportsMessageTyping(vertical, mode.value || defaultMessageMode());
     const motion = messageMotionValue(messageMotionField);
     get('#message-motion').value = motion;
     get('#message-tilt').value = messageMotionValue(messageTiltField);
-    get('#message-tilt').disabled = motion !== 'sway';
-    get('#message-scroll-options').hidden = mode.value !== 'scroll';
+    get('#message-motion').disabled = vertical;
+    get('#message-tilt').disabled = vertical || motion !== 'sway';
+    get('#message-scroll-options').hidden = vertical || mode.value !== 'scroll';
     get('#message-scroll-loop').value = config.messageDisplay?.loop ? 'loop' : 'stop';
     get('#message-scroll-speed').value = config.messageDisplay?.speed ?? messageSpeed.initial;
     for (const group of layoutOptions) {
@@ -1431,10 +1621,26 @@
         if (field.checkbox) input.checked = value;
         else input.value = value;
         if (field.anchorOnly) input.closest('label').hidden = popup.position !== 'anchor';
+        if (verticalFields.includes(field) || field === motionVerticalWidth) {
+          const groupedOnly = field.key === 'verticalWidth' || field === motionVerticalWidth;
+          const writing = config[group.key];
+          input.disabled = (field.key !== 'writing' && writing?.writing !== 'vertical') ||
+            (groupedOnly && (writing?.verticalLayout ?? 'body') === 'body');
+        }
         if (group.key === 'motion' && field.key === 'swayWidth') input.disabled = config.motion?.fall !== 'sway';
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
           const sliding = config.motion?.fall === 'slide';
+          if (['typingDirection', 'typingOverflow', 'fullLineExit', 'fullLineFadeAfter'].includes(field.key)) {
+            const settings = config.motion;
+            const supported = rising || (settings?.fall ?? 'straight') === 'straight';
+            const directional = supported && vertical && config.messageTyping && settings?.typingDirection === 'travel';
+            const full = directional && settings.typingOverflow === 'full';
+            input.closest('label').hidden = !supported;
+            if (field.key === 'typingDirection') input.disabled = !supported || !vertical || !config.messageTyping;
+            else if (field.key === 'typingOverflow') input.disabled = !directional;
+            else input.disabled = !full || (field.key === 'fullLineFadeAfter' && settings?.fullLineExit !== 'fade');
+          }
           if (field.riseOnly) input.closest('label').hidden = !rising;
           else if (field.slideOnly) input.closest('label').hidden = !sliding;
           else if (['x', 'spreadX'].includes(field.key)) input.closest('label').hidden = sliding;
@@ -1769,6 +1975,7 @@
         if (!text.trim()) { status('クリップボードに貼り付ける文字がありません。'); return; }
         followSettings = false;
         json.value = text;
+        showInputMinimumVersion();
         json.focus();
         status('JSONを貼り付けました。「JSONを適用」で反映します。');
         return;
@@ -1781,16 +1988,50 @@
   get('#json-clear').onclick = () => {
     followSettings = false;
     json.value = '';
+    showMinimumVersion(config);
     json.focus();
     status('JSONの入力欄をクリアしました。「書き出す」で現在の設定を表示できます。');
   };
+  function readCompatibleSettings(source) {
+    if (source === null) return null;
+    try { return parseConfig(source); }
+    catch { return null; }
+  }
+  const protectionNotice = get('#settings-protection');
   get('#save').onclick = () => {
-    try { localStorage.setItem(storageKey, JSON.stringify(config)); status('設定を保存しました。'); }
-    catch { status('設定を保存できません。JSONを書き出して控えてください。'); }
+    try {
+      const stored = localStorage.getItem(storageKey);
+      const serialized = JSON.stringify(config);
+      const protectedSettings = stored !== null && !readCompatibleSettings(stored);
+      localStorage.setItem(compatibleSettingsKey, serialized);
+      if (protectedSettings) {
+        protectionNotice.hidden = false;
+        protectionNotice.textContent = '共通の保存設定を保護しています。この版の設定を別に保存しました。';
+        status('この版の設定を保存しました。');
+        return;
+      }
+      localStorage.setItem(storageKey, serialized);
+      protectionNotice.hidden = true;
+      status('設定を保存しました。');
+    } catch { status('設定を保存できません。JSONを書き出して控えてください。'); }
   };
   try {
     const stored = localStorage.getItem(storageKey);
-    if (stored !== null) config = parseConfig(stored);
+    if (stored !== null) {
+      const compatible = readCompatibleSettings(stored);
+      if (compatible) {
+        config = compatible;
+        try { localStorage.setItem(compatibleSettingsKey, stored); }
+        catch { /* 共通の設定は読み込めているため表示を続ける。 */ }
+      } else {
+        const fallback = readCompatibleSettings(localStorage.getItem(compatibleSettingsKey));
+        if (fallback) config = fallback;
+        protectionNotice.hidden = false;
+        protectionNotice.textContent = fallback
+          ? '共通の保存設定はこの版で読み込めないため保護しています。この版の保存設定を適用しました。'
+          : '共通の保存設定はこの版で読み込めないため保護しています。標準設定を適用しました。';
+      }
+    }
   } catch { status('保存設定を読み込めないため、標準設定で開始しました。'); }
   refresh();
   const sample = () => receive({ user: { displayName: 'リスナー' }, message: { text: 'こんばんは！🌙 今日も配信を楽しみにしていました。長いコメントの折り返しも確認できます。' } });

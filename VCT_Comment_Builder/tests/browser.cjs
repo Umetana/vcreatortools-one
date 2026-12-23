@@ -53,6 +53,26 @@ async function run() {
       await page.locator('#json').fill(source);
       await page.locator('#load').click();
     }
+    const minimumVersion = builder.locator('#minimum-template-version');
+    const oldSettings = JSON.parse(await dump(builder));
+    for (const [settings, required] of [
+      [{ ...oldSettings, layout: 'popup', popup: { x: 50 } }, '4.0.0'],
+      [{ ...oldSettings, layout: 'popup', messageTyping: true }, '4.1.0'],
+      [{ ...oldSettings, layout: 'motion', motion: { fall: 'straight', speed: 200 } }, '4.2.0'],
+      [{ ...oldSettings, layout: 'popup', popup: { writing: 'vertical', verticalLayout: 'badge-top' } }, '4.3.0'],
+      [{ ...oldSettings, layout: 'motion', motion: { fullLineExit: 'fade' } }, '4.3.0'],
+      [{ ...oldSettings, cardStyle: { insetTop: 10 } }, '4.3.0'],
+      [{ ...oldSettings, cardStyle: { imageRotation: '90' } }, '4.3.0'],
+      [{ ...oldSettings, areaStyle: { imageRotation: '270' } }, '4.3.0']
+    ]) {
+      const source = JSON.stringify(settings);
+      await builder.locator('#json').fill(source);
+      assert.ok((await minimumVersion.textContent()).endsWith(required));
+      await load(obs, source);
+      assert.deepEqual(JSON.parse(await dump(obs)), settings);
+    }
+    await load(builder, JSON.stringify(oldSettings));
+    await load(obs, JSON.stringify(oldSettings));
     async function selectObs(page, id, value) {
       const trigger = page.locator(`#${id}-choice`);
       await trigger.click();
@@ -1313,7 +1333,7 @@ async function run() {
     assert.equal(await picker.getByRole('button', { name: /公開ネオン/ }).count(), 0);
     assert.equal(await picker.getByRole('button', { name: /Underbar グラス/ }).count(), 1);
     await filters.getByRole('button', { name: 'ポップアップ' }).click();
-    assert.ok(await picker.getByText('この表示方式のプリセットはありません。').isVisible());
+    assert.ok(await picker.getByRole('button', { name: /短冊コメント/ }).isEnabled());
     assert.equal(await events.count(), 0);
     await filters.getByRole('button', { name: '縦積み' }).click();
     assert.equal(await filters.getByRole('button', { name: '縦積み' }).getAttribute('aria-pressed'), 'true');
@@ -1437,9 +1457,9 @@ async function run() {
     await builder.locator('.area-art img:not([hidden])').waitFor();
     const photo = builder.locator('.area-art img');
     assert.deepEqual(await photo.evaluate(el => [getComputedStyle(el).objectFit,
-      getComputedStyle(el).objectPosition, getComputedStyle(el.parentElement).opacity]), ['cover', '30% 50%', '0.74']);
-    assert.equal(await builder.locator('.area-ornament[data-corner="topLeft"] img').isVisible(), true);
-    assert.equal(await builder.locator('.area-ornament[data-corner="bottomRight"] span').isVisible(), true);
+      getComputedStyle(el).objectPosition, getComputedStyle(el.closest('.area-art')).opacity]), ['cover', '30% 50%', '0.74']);
+    await builder.locator('.area-ornament[data-corner="topLeft"] img').waitFor();
+    await builder.locator('.area-ornament[data-corner="bottomRight"] span').waitFor();
     await builder.getByText('台紙の画像', { exact: true }).click();
     await builder.locator('#area-style-imageFit').selectOption('slice');
     assert.equal(await builder.locator('#area-style-imageScale').isVisible(), false);
@@ -1447,7 +1467,7 @@ async function run() {
     await builder.locator('#area-style-imageSlice').blur();
     await load(catalogObs, await dump(builder));
     await catalogObs.locator('.area-art img:not([hidden])').waitFor({ state: 'attached' });
-    assert.deepEqual(await catalogObs.locator('.area-art').evaluate(el => {
+    assert.deepEqual(await catalogObs.locator('.area-art-frame').evaluate(el => {
       const style = getComputedStyle(el, '::before');
       return [style.borderImageSlice, style.borderImageWidth];
     }), ['20 fill', '24px']);
