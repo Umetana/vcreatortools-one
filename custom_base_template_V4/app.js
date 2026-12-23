@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.14';
+  const templateVersion = '4.3.0-dev.15';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -317,6 +317,8 @@
       { key: 'fall', initial: 'straight', label: 'カードの動き',
         options: { straight: '真下に降る', sway: '左右に揺れながら降る', meteor: '斜めに降る（流星）',
           rise: '下からふわっと浮く', slide: '横から入って止まる' } },
+      { key: 'typingDirection', initial: 'reading', label: '縦書きの文字送り方向',
+        options: { reading: '読む順（先頭から）', travel: '進行方向に合わせる（試験）' } },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -622,9 +624,15 @@
   const messageMotionSteps = 80;
   const messageMotionStagger = 90;
 
-  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps) {
+  function animateMessageParts(content, elapsed, typing, motion, revealLimit = typingSteps, reverse = false) {
+    if (!typingSegmenter) return;
+    const nodes = [...content.childNodes];
+    if (reverse) {
+      revealLimit = nodes.reduce((count, node) => count +
+        (node.nodeType === Node.TEXT_NODE ? Array.from(typingSegmenter.segment(node.textContent)).length : 1), 0);
+    }
     const reveal = typing && elapsed < revealLimit * typingInterval;
-    if (!typingSegmenter || (!reveal && !motion)) return;
+    if (!reveal && !motion) return;
     const limit = motion ? messageMotionSteps : revealLimit;
     let step = 0;
     function decorate(node, move = true) {
@@ -636,7 +644,8 @@
         glyph.append(node);
         node = glyph;
       }
-      const delay = reveal ? Math.min(step, revealLimit) * typingInterval - elapsed : 0;
+      const revealStep = reverse ? revealLimit - step + 1 : Math.min(step, revealLimit);
+      const delay = reveal ? revealStep * typingInterval - elapsed : 0;
       if (delay <= 0) return node;
       const span = document.createElement('span');
       span.className = 'message-typing-step';
@@ -644,7 +653,7 @@
       span.append(node);
       return span;
     }
-    for (const node of [...content.childNodes]) {
+    for (const node of nodes) {
       if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent;
         const replacement = document.createDocumentFragment();
@@ -839,8 +848,9 @@
           supportsMessageTyping(vertical, messageMode) && config.messageTyping &&
           Number.isFinite(item.messageTypingStartedAt)) {
         const started = config.layout === 'motion' ? item.verticalTypingStartedAt : item.messageTypingStartedAt;
+        const reverse = config.layout === 'motion' && writing.fall === 'rise' && writing.typingDirection === 'travel';
         if (started === undefined) el.classList.add('message-typing-waiting');
-        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity);
+        animateMessageParts(content, started === undefined ? 0 : Math.max(0, Date.now() - started), true, undefined, Infinity, reverse);
       }
       if (field.id === 'message' && !placed && !vertical && Number.isFinite(item.displayStartedAt)) {
         const elapsed = Math.max(0, Date.now() - item.displayStartedAt);
@@ -1560,6 +1570,11 @@
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
           const sliding = config.motion?.fall === 'slide';
+          if (field.key === 'typingDirection') {
+            const supported = rising || (config.motion?.fall ?? 'straight') === 'straight';
+            input.closest('label').hidden = !supported;
+            input.disabled = !supported || !vertical || !config.messageTyping;
+          }
           if (field.riseOnly) input.closest('label').hidden = !rising;
           else if (field.slideOnly) input.closest('label').hidden = !sliding;
           else if (['x', 'spreadX'].includes(field.key)) input.closest('label').hidden = sliding;
