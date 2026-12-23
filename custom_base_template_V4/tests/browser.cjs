@@ -1446,7 +1446,7 @@ async function run() {
     await builder.locator('#area-style-imageSlice').blur();
     await load(catalogObs, await dump(builder));
     await catalogObs.locator('.area-art img:not([hidden])').waitFor({ state: 'attached' });
-    assert.deepEqual(await catalogObs.locator('.area-art').evaluate(el => {
+    assert.deepEqual(await catalogObs.locator('.area-art-frame').evaluate(el => {
       const style = getComputedStyle(el, '::before');
       return [style.borderImageSlice, style.borderImageWidth];
     }), ['20 fill', '24px']);

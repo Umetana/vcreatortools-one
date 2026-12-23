@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.4';
+  const templateVersion = '4.3.0-dev.5';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -40,8 +40,11 @@
     { key: 'decorationOpacity', label: '飾りの不透明度（%）', initial: 100, max: 100, step: 1 },
     { key: 'decorationInset', label: '角からの距離（px）', initial: 12, max: 120, step: 1 }
   ];
+  const imageRotationField = { key: 'imageRotation', label: '画像の回転', initial: '0',
+    options: { 0: '0°', 90: '90°', 180: '180°', 270: '270°' } };
   const areaImageFields = [
     { key: 'image', label: '台紙画像', initial: '', asset: true },
+    imageRotationField,
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示', slice: '四隅を保つ（9スライス）'
     } },
@@ -56,8 +59,7 @@
   const cardImageFields = [
     { key: 'image', label: 'カード背景画像', initial: '', asset: true },
     { key: 'images', label: 'ランダム背景の候補（1行1枚・最大8枚）', initial: [], assetList: true },
-    { key: 'imageRotation', label: '画像の回転', initial: '0',
-      options: { 0: '0°', 90: '90°', 180: '180°', 270: '270°' } },
+    imageRotationField,
     { key: 'imageFit', label: '枠への合わせ方', initial: 'stretch', options: {
       stretch: '枠に合わせて伸縮', cover: '比率を保って枠を埋める', contain: '比率を保って全体を表示'
     } },
@@ -223,7 +225,10 @@
   const areaArt = document.createElement('div');
   areaArt.className = 'area-art';
   const areaImage = createAreaImage();
-  areaArt.append(areaImage);
+  const areaArtFrame = document.createElement('div');
+  areaArtFrame.className = 'area-art-frame';
+  areaArtFrame.append(areaImage);
+  areaArt.append(areaArtFrame);
   areaBackdrop.append(areaArt);
   const cornerDecorations = areaCorners.map(({ key }) => {
     const ornament = document.createElement('span');
@@ -1272,6 +1277,9 @@
     const source = full ? '' : styleAssetUrl(style.image ?? '');
     updateAreaImage(areaImage, source);
     areaArt.dataset.fit = style.imageFit ?? 'stretch';
+    const rotation = style.imageRotation ?? '0';
+    areaArtFrame.classList.toggle('area-art-quarter-turn', rotation === '90' || rotation === '270');
+    areaArtFrame.style.setProperty('--area-art-angle', rotation + 'deg');
     areaArt.style.opacity = (style.imageOpacity ?? 100) / 100;
     const imagePosition = `${style.imageX ?? 50}% ${style.imageY ?? 50}%`;
     Object.assign(areaImage.style, {
