@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.5';
+  const templateVersion = '4.3.0-dev.6';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -67,6 +67,12 @@
     { key: 'imageX', label: '画像の横位置（%）', initial: 50, max: 100, step: 1 },
     { key: 'imageY', label: '画像の縦位置（%）', initial: 50, max: 100, step: 1 }
   ];
+  const cardInsetFields = [
+    { key: 'insetTop', label: '上（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetBottom', label: '下（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetLeft', label: '左（%）', initial: 0, max: 30, step: 1 },
+    { key: 'insetRight', label: '右（%）', initial: 0, max: 30, step: 1 }
+  ];
   const cardStyleFields = [
     { key: 'background', label: '背景色', initial: '#192638' },
     { key: 'opacity', label: '背景の不透明度（%）', initial: 94.12, max: 100, step: 0.01 },
@@ -78,7 +84,7 @@
     { key: 'borderColor', label: '枠線の色', initial: '#82daca' },
     { key: 'borderWidth', label: '枠線の太さ（px）', initial: 4, max: 24, step: 1 },
     { key: 'borderOpacity', label: '枠線の不透明度（%）', initial: 100, max: 100, step: 1 },
-    ...lightingFields, ...textLightingFields, ...cardImageFields
+    ...lightingFields, ...textLightingFields, ...cardImageFields, ...cardInsetFields
   ];
   const areaStyleFields = [
     { key: 'background', label: '背景色', initial: '#192638' },
@@ -722,6 +728,14 @@
     const name = item.user?.displayName || '匿名';
     const label = eventLabel(item);
     const body = item.message?.text || (label ? item.event.announcementText : '') || '';
+    const { insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0 } = config.cardStyle ?? {};
+    let contentHost = card;
+    if (insetTop || insetBottom || insetLeft || insetRight) {
+      contentHost = document.createElement('div');
+      contentHost.className = 'card-content-inset';
+      contentHost.style.padding = `${insetTop}% ${insetRight}% ${insetBottom}% ${insetLeft}%`;
+      card.append(contentHost);
+    }
     for (const field of config.components) {
       if (field.id === 'name') {
         const badges = renderUserBadges(item.user);
@@ -733,8 +747,8 @@
           identity.className = 'card-identity';
           if (field.enabled) identity.append(nameElement);
           identity.append(...badges);
-          card.append(identity);
-        } else if (field.enabled) card.append(nameElement);
+          contentHost.append(identity);
+        } else if (field.enabled) contentHost.append(nameElement);
         continue;
       }
       if (field.id === 'message' && label) {
@@ -742,7 +756,7 @@
         badge.className = 'event-label';
         if (item.event.isSupport || item.event.kind === 'membership_gift_received') badge.classList.add('event-label-gift');
         badge.textContent = label;
-        card.append(badge);
+        contentHost.append(badge);
         if (!item.message?.parts?.length && !body) continue;
       }
       if (!field.enabled) continue;
@@ -786,7 +800,7 @@
         if (motion === 'sway') el.style.setProperty('--popup-message-angle', messageMotionValue(messageTiltField) + 'deg');
         animateMessageParts(content, elapsed, typing, motion === 'sway' || motion === 'float' ? motion : undefined);
       }
-      card.append(el);
+      contentHost.append(el);
     }
     const decoration = cardDecoration();
     if (decoration.kind !== 'plain' && (decoration.target === 'all' || item.event?.isSupport ||
@@ -982,7 +996,10 @@
     </fieldset>
     ${appearanceGroups.map(group => `<fieldset id="${group.id}-options"><legend>${group.label}</legend>
       ${group.key === 'areaStyle' ? '<p id="area-style-hint" hidden>ここでの変更は、縦積みと基準位置ポップアップに反映されます。</p>' : ''}
-      <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => !lightingFields.includes(field) && !textLightingFields.includes(field) && !areaDecorationFields.includes(field) && !areaImageFields.includes(field) && !cardImageFields.includes(field)))}</div>
+      <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => !lightingFields.includes(field) && !textLightingFields.includes(field) && !areaDecorationFields.includes(field) && !areaImageFields.includes(field) && !cardImageFields.includes(field) && !cardInsetFields.includes(field)))}</div>
+      ${group.key === 'cardStyle' ? `<details class="lighting-options"><summary>カード内の追加余白（%）</summary>
+        <p>各辺に、カードの内幅を基準にした余白を足します。</p>
+        <div class="positions card-style-fields">${appearanceFields(group, cardInsetFields)}</div></details>` : ''}
       <details class="lighting-options"><summary>グラデーションと発光</summary>
       <div class="positions card-style-fields">${appearanceFields(group, group.fields.filter(field => lightingFields.includes(field) || textLightingFields.includes(field)))}</div>
       </details>

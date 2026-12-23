@@ -65,6 +65,8 @@ V4では、表示方式・カード装飾・画面演出を一つの設定で組
 
 縦積みの `stack.topInset` と `stack.bottomInset` は台紙の高さに対する整数%で、合計95%以下。両方を省略した場合は `areaStyle.paddingY` を使用する。縦積みの `stack.fit` は省略または `false` で従来の見切れ、`true` で収まらない古いカードを非表示にする。これらの項目を含む公開プリセットの最低対応版は `4.0.0-dev.16`。
 
+`cardStyle.insetTop`、`insetBottom`、`insetLeft`、`insetRight` はカードの内幅に対する追加余白で、各辺0〜30の整数%を指定する。省略時は0。既存の `paddingX` と `paddingY` に加算し、カード内の表示要素全体に適用する。最低対応版は `4.3.0-dev.6`。
+
 `popup.tilt` はポップアップ初回描画時の傾きの上限（±0〜15度の整数）。省略時は0。描画時に決めた角度はコメントに保持する。`tilt` を含む公開プリセットの最低対応版は `4.0.0-dev.18`。
 
 表示方式ごとの項目は `layoutOptions` にある。項目定義は入力欄、既定値、JSON検証で共用する。保存した値を既存の表示処理の設定に変換する箇所は `displaySettings` と `render` にある。

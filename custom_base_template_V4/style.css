@@ -26,6 +26,7 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
 .card { --background-alpha: var(--card-opacity, calc(240 / 255)); --card-fill: rgb(var(--category-background, var(--card-background, 25 38 56)) / var(--background-alpha)); display: flex; flex-wrap: wrap; align-items: center; gap: .3em .6em; background: var(--card-fill); border: var(--card-border-width, 0px) solid var(--card-frame-color, #82daca); border-left-width: var(--card-border-width, 4px); border-radius: var(--card-radius, 8px); padding: var(--card-padding-y, .5em) var(--card-padding-x, .7em); }
 .card-gradient-linear .card { background: linear-gradient(var(--card-gradient-angle), var(--card-fill), var(--card-gradient-end)); }
 .card { font-family: var(--comment-font, var(--default-font)); }
+.card-content-inset { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; width: 100%; min-width: 0; box-sizing: border-box; }
 .card-gradient-radial .card { background: radial-gradient(ellipse at center, var(--card-fill), var(--card-gradient-end)); }
 .has-card-image .card { position: relative; isolation: isolate; }
 .has-card-image .card:not(.card-art-rotated)::before { content: ''; position: absolute; inset: 0; z-index: -2; border-radius: inherit;
