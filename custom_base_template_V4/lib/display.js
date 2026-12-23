@@ -103,7 +103,7 @@
         record.typing.classList.remove('message-typing-waiting');
         record.typing = null;
       }
-      if (rising) {
+      if (rising && !record.fullLine) {
         const progress = (record.start - record.y) / Math.max(1, record.start + record.height);
         record.card.style.opacity = String(limit((1 - progress) / .4, 1, 0, 1));
       }
@@ -232,7 +232,8 @@
             0, 0, Math.max(0, viewportHeight - height))
           : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
         const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
-          width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0 };
+          width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0,
+          fullLine: card.classList.contains('motion-full-line') };
         const typing = card.querySelector('.message-typing-waiting');
         if (typing) {
           record.comment = comment;

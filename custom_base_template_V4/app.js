@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.18';
+  const templateVersion = '4.3.0-dev.19';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -319,6 +319,8 @@
           rise: '下からふわっと浮く', slide: '横から入って止まる' } },
       { key: 'typingDirection', initial: 'reading', label: '縦書きの文字送り方向',
         options: { reading: '読む順（先頭から）', travel: '進行方向に合わせる（試験）' } },
+      { key: 'typingOverflow', initial: 'ellipsis', label: '進行方向に合わせる時の長文',
+        options: { ellipsis: '一列に省略（…）', full: '全文を一列で流す' } },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -821,12 +823,18 @@
         el.classList.add('vertical-message');
         if (writing.verticalOrientation === 'upright') el.classList.add('vertical-message-upright');
         const fall = writing.fall ?? 'straight';
+        const height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
+        el.style.height = height;
         if (config.layout === 'motion' && (fall === 'straight' || fall === 'rise') &&
             writing.typingDirection === 'travel' && config.messageTyping) {
-          el.classList.add('vertical-message-single-column');
+          if (writing.typingOverflow === 'full') {
+            card.classList.add('motion-full-line');
+            el.classList.add('vertical-message-full-column');
+            el.style.minHeight = height;
+            el.style.height = 'max-content';
+          } else el.classList.add('vertical-message-single-column');
           if (fall === 'straight') el.classList.add('vertical-message-bottom-start');
         }
-        el.style.height = (writing.verticalHeight ?? defaultVerticalHeight) + 'px';
       }
       const content = field.id === 'message' && messageMode === 'scroll' ? document.createElement('span') : el;
       if (content !== el) {
@@ -1574,10 +1582,11 @@
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
           const sliding = config.motion?.fall === 'slide';
-          if (field.key === 'typingDirection') {
+          if (field.key === 'typingDirection' || field.key === 'typingOverflow') {
             const supported = rising || (config.motion?.fall ?? 'straight') === 'straight';
             input.closest('label').hidden = !supported;
-            input.disabled = !supported || !vertical || !config.messageTyping;
+            input.disabled = !supported || !vertical || !config.messageTyping ||
+              (field.key === 'typingOverflow' && config.motion?.typingDirection !== 'travel');
           }
           if (field.riseOnly) input.closest('label').hidden = !rising;
           else if (field.slideOnly) input.closest('label').hidden = !sliding;

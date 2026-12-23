@@ -70,6 +70,7 @@ body { --default-font: "Yu Gothic UI", sans-serif; margin: 0; font-family: var(-
 }
 .message.vertical-message-upright { text-orientation: upright; }
 .message.vertical-message-single-column { white-space: nowrap; text-overflow: ellipsis; }
+.message.vertical-message-full-column { white-space: nowrap; }
 .message.vertical-message-bottom-start { direction: rtl; unicode-bidi: isolate-override; text-align: start; }
 .vertical-columns .card-content-inset {
   flex-direction: column; flex-wrap: nowrap; align-items: stretch;
