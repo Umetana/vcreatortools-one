@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const builder = document.body.dataset.mode === 'builder';
-  const templateVersion = '4.3.0-dev.19';
+  const templateVersion = '4.3.0-dev.20';
   const labels = { avatar: 'アイコン', name: '名前', message: '本文' };
   const giftColorDefaults = { enabled: false, background: 90, border: 100 };
   const validStrength = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -321,6 +321,9 @@
         options: { reading: '読む順（先頭から）', travel: '進行方向に合わせる（試験）' } },
       { key: 'typingOverflow', initial: 'ellipsis', label: '進行方向に合わせる時の長文',
         options: { ellipsis: '一列に省略（…）', full: '全文を一列で流す' } },
+      { key: 'fullLineExit', initial: 'natural', label: '全文一列の終了方法',
+        options: { natural: '画面外まで流す', fade: '指定秒数でフェードアウト' } },
+      { key: 'fullLineFadeAfter', initial: 3, label: 'フェード開始まで（秒）', min: .5, max: 30, step: .5 },
       { key: 'swayWidth', initial: 42, label: '左右の揺れ幅（±px）', min: 0, max: 180 },
       { key: 'fallAngle', initial: 25, label: '進行角度（度・右が＋）', min: -50, max: 50 },
       { key: 'cardAngle', initial: 8, label: 'カードの傾き（度）', min: -30, max: 30 },
@@ -1582,11 +1585,15 @@
         if (group.key === 'motion') {
           const rising = config.motion?.fall === 'rise';
           const sliding = config.motion?.fall === 'slide';
-          if (field.key === 'typingDirection' || field.key === 'typingOverflow') {
-            const supported = rising || (config.motion?.fall ?? 'straight') === 'straight';
+          if (['typingDirection', 'typingOverflow', 'fullLineExit', 'fullLineFadeAfter'].includes(field.key)) {
+            const settings = config.motion;
+            const supported = rising || (settings?.fall ?? 'straight') === 'straight';
+            const directional = supported && vertical && config.messageTyping && settings?.typingDirection === 'travel';
+            const full = directional && settings.typingOverflow === 'full';
             input.closest('label').hidden = !supported;
-            input.disabled = !supported || !vertical || !config.messageTyping ||
-              (field.key === 'typingOverflow' && config.motion?.typingDirection !== 'travel');
+            if (field.key === 'typingDirection') input.disabled = !supported || !vertical || !config.messageTyping;
+            else if (field.key === 'typingOverflow') input.disabled = !directional;
+            else input.disabled = !full || (field.key === 'fullLineFadeAfter' && settings?.fullLineExit !== 'fade');
           }
           if (field.riseOnly) input.closest('label').hidden = !rising;
           else if (field.slideOnly) input.closest('label').hidden = !sliding;

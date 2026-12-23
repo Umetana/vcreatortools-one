@@ -81,6 +81,7 @@
     const swayPeriod = 3000;
     const tailLength = 150;
     const slideSpeed = 2400;
+    const fullLineFadeDuration = 450;
 
     function reset() {
       if (frame !== null) cancelAnimationFrame(frame);
@@ -98,15 +99,25 @@
     function paint(record) {
       const x = positionX(record);
       record.card.style.transform = `translate(${x}px, ${record.y}px) rotate(${record.angle}deg)`;
-      if (record.typing && typingCanStart(record, x)) {
-        record.comment.verticalTypingStartedAt = Date.now();
-        record.typing.classList.remove('message-typing-waiting');
-        record.typing = null;
+      const awaitingFullLine = record.fullLine && record.fullLineStartedAt === undefined;
+      if ((record.typing || awaitingFullLine) && typingCanStart(record, x)) {
+        if (awaitingFullLine) record.fullLineStartedAt = record.elapsed;
+        if (record.typing) {
+          record.comment.verticalTypingStartedAt = Date.now();
+          record.typing.classList.remove('message-typing-waiting');
+          record.typing = null;
+        }
       }
       if (rising && !record.fullLine) {
         const progress = (record.start - record.y) / Math.max(1, record.start + record.height);
         record.card.style.opacity = String(limit((1 - progress) / .4, 1, 0, 1));
+      } else if (Number.isFinite(record.fadeDelay)) {
+        const progress = fadeElapsed(record) / fullLineFadeDuration;
+        record.card.style.opacity = String(limit(1 - progress, 1, 0, 1));
       }
+    }
+    function fadeElapsed(record) {
+      return record.elapsed - (record.fullLineStartedAt ?? Infinity) - record.fadeDelay;
     }
     function typingCanStart(record, x) {
       if (record.slide) return record.elapsed >= record.slide.enter;
@@ -142,7 +153,7 @@
           : rising ? record.y + record.height <= 0 : record.y - record.padY - record.tailY >= height ||
           (slope > 0 && x - record.padX - record.tailX >= width) ||
           (slope < 0 && x + record.width + record.padX + record.tailX <= 0);
-        if (outside) remove(record.id);
+        if (outside || fadeElapsed(record) >= fullLineFadeDuration) remove(record.id);
         else {
           paint(record);
           active.push(record);
@@ -231,17 +242,20 @@
             : settings.riseY + (seed.y * 2 - 1) * settings.riseSpreadY) / 100 - height / 2,
             0, 0, Math.max(0, viewportHeight - height))
           : Math.min(0, settings.y + (seed.y * 2 - 1) * settings.spreadY) - height - padY);
+        const fullLine = card.classList.contains('motion-full-line');
         const record = { id: comment.displayOrder, card, center, x, start, y: old?.y ?? start,
           width: cardWidth, height, sway, angle, padX, padY, tailX, tailY, elapsed: old?.elapsed ?? 0,
-          fullLine: card.classList.contains('motion-full-line') };
+          fullLine, fullLineStartedAt: fullLine ? old?.fullLineStartedAt : undefined,
+          fadeDelay: fullLine && settings.fullLineExit === 'fade' ? settings.fullLineFadeAfter * 1000 : Infinity };
         const typing = card.querySelector('.message-typing-waiting');
-        if (typing) {
+        const message = typing ?? (fullLine ? card.querySelector('.vertical-message-full-column') : null);
+        if (message) {
           record.comment = comment;
           record.typing = typing;
-          record.typingTop = typing.offsetTop;
-          if (typing.classList.contains('vertical-message-bottom-start')) record.typingTop += typing.offsetHeight;
+          record.typingTop = message.offsetTop;
+          if (message.classList.contains('vertical-message-bottom-start')) record.typingTop += message.offsetHeight;
           if (meteor) {
-            const first = typing.querySelector('.message-typing-step') ?? typing;
+            const first = message.querySelector('.message-typing-step') ?? message;
             const localX = first.offsetLeft + first.offsetWidth / 2 - cardWidth / 2;
             const localY = first.offsetTop - height / 2;
             const signedSine = Math.sin(radians);
